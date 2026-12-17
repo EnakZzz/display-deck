@@ -151,7 +151,7 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
             {s && (
               <span
                 className={`badge ${s.hdrStatus === 1 ? "badge-accent" : ""}`}
-                title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+                title={`设备上报 hdrSwitch=${s.hdrSwitch}（本机实测：0 开 / 1 关 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
               >
                 HDR {s.hdrStatus === 1 ? "生效中" : "关"}
               </span>
@@ -446,15 +446,17 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     className="segmented segmented-sm"
                     role="radiogroup"
                     aria-label="HDR 模式"
-                    title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+                    title={`设备上报 hdrSwitch=${s.hdrSwitch}（本机实测：0 开 / 1 关 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
                   >
                     {[
-                      { value: 0, label: "关" },
-                      { value: 1, label: "开" },
+                      { value: 0, label: "开" },
+                      { value: 1, label: "关" },
                       { value: 2, label: "自动" },
                     ].map((opt) => {
-                      // 以 hdrStatus 表示的实际生效状态为准；hdrSwitch 只作为设定值参考
-                      const effectiveValue = s.hdrStatus === 1 ? s.hdrSwitch : 0;
+                      // 本机 Q3 Pro 实测：hdrSwitch 0=开、1=关、2=自动（与旧文档标注相反）；
+                      // 选中态以 hdrStatus 表示的实际生效状态为准。
+                      const effectiveValue =
+                        s.hdrSwitch === 2 ? 2 : s.hdrStatus === 1 ? 0 : 1;
                       return (
                         <button
                           key={opt.value}
@@ -475,9 +477,9 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                       );
                     })}
                   </div>
-                  {s.hdrStatus !== 1 && s.hdrSwitch !== 0 && (
+                  {s.hdrSwitch === 2 && s.hdrStatus !== 1 && (
                     <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      设定为「{s.hdrSwitch === 1 ? "开" : "自动"}」，尚未生效
+                      自动模式，当前未触发
                     </span>
                   )}
                 </div>

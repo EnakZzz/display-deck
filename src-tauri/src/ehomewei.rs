@@ -624,6 +624,27 @@ mod win {
         Ok(())
     }
 
+    fn ensure_open(guard: &mut WinState, wait_ms: u64) -> Result<(), String> {
+        let deadline = std::time::Instant::now() + Duration::from_millis(wait_ms);
+        loop {
+            if guard.channel.is_some() {
+                return Ok(());
+            }
+            match Channel::open_first() {
+                Ok(ch) => {
+                    guard.channel = Some(ch);
+                    return Ok(());
+                }
+                Err(e) => {
+                    if std::time::Instant::now() >= deadline {
+                        return Err(e);
+                    }
+                    thread::sleep(Duration::from_millis(300));
+                }
+            }
+        }
+    }
+
     pub fn set_item(
         page: u8,
         item: u8,
@@ -636,18 +657,14 @@ mod win {
         }
 
         let mut guard = state().lock();
-
-        // 最多两轮：首轮若写失败（设备短暂重连），重新枚举后再试一次
+        let offset = response_offset(page, item).unwrap_or(0);
+        let dangerous = is_dangerous_item(page, item);
         let mut last_err = String::new();
-        for attempt in 0..2 {
-            if guard.channel.is_none() {
-                match Channel::open_first() {
-                    Ok(ch) => guard.channel = Some(ch),
-                    Err(e) => {
-                        last_err = e;
-                        break;
-                    }
-                }
+
+        for send_attempt in 0..4 {
+            if let Err(e) = ensure_open(&mut guard, if send_attempt == 0 { 1500 } else { 6000 }) {
+                last_err = e;
+                continue;
             }
 
             let write_res: Result<(), String> = {
@@ -659,53 +676,76 @@ mod win {
             if let Err(e) = write_res {
                 last_err = e;
                 guard.channel = None;
-                if attempt == 0 {
-                    thread::sleep(Duration::from_millis(400));
-                    continue;
-                }
-                break;
+                // HDR / 比例 / 端口切换可能让设备立即断开 USB；下一轮先等待重连再重试
+                thread::sleep(Duration::from_millis(250));
+                continue;
             }
 
-            // 写后回读确认（非破坏性操作严格校验；复位/端口切换不校验）
-            if let Some(offset) = response_offset(page, item) {
-                if !is_dangerous_item(page, item) {
-                    let mut matched = false;
-                    for _ in 0..5 {
-                        thread::sleep(Duration::from_millis(400));
-                        if let Some(frame) =
-                            guard.channel.as_ref().and_then(|c| c.read_page(page, 1000, 1))
-                        {
-                            if frame.get(offset).copied() == Some(value) {
-                                matched = true;
-                                break;
-                            }
-                        }
-                    }
-                    if !matched {
-                        last_err = format!(
-                            "写入已发送，但设备回读未确认 (page {} item 0x{:02X} 期望 {})。\
-HDR / 比例切换后设备可能短暂重连，请稍后刷新状态",
-                            page, item, value
-                        );
+            if !dangerous {
+                // 等待写入生效 / 设备重连，并回读校验
+                let mut confirmed_val = false;
+                for _ in 0..16 {
+                    thread::sleep(Duration::from_millis(350));
+                    if guard.channel.is_none() && ensure_open(&mut guard, 1200).is_err() {
                         continue;
                     }
+                    let maybe_frame = guard
+                        .channel
+                        .as_ref()
+                        .and_then(|c| c.read_page(page, 900, 1));
+                    match maybe_frame {
+                        Some(frame) if frame.get(offset).copied() == Some(value) => {
+                            confirmed_val = true;
+                            break;
+                        }
+                        Some(frame) => {
+                            last_err = format!(
+                                "回读值与目标不一致 (page {} item 0x{:02X}: 当前 {:?}, 期望 {})",
+                                page,
+                                item,
+                                frame.get(offset),
+                                value
+                            );
+                            guard.channel = None;
+                            break;
+                        }
+                        None => {
+                            // 读取超时/设备掉线：关闭旧句柄，下一轮重新枚举
+                            guard.channel = None;
+                        }
+                    }
                 }
+                if !confirmed_val {
+                    continue;
+                }
+            } else {
+                // 复位 / 端口切换等破坏性操作：不校验值，等待设备恢复后刷新状态
+                thread::sleep(Duration::from_millis(800));
+                guard.channel = None;
+                let _ = ensure_open(&mut guard, 4500);
             }
 
-            let status = {
-                let ch = guard.channel.as_ref().unwrap();
-                read_full_status(ch)
-            };
-            match status {
-                Ok(st) => return Ok(st),
-                Err(e) => {
-                    last_err = e;
-                    guard.channel = None;
+            for _ in 0..3 {
+                if ensure_open(&mut guard, 2500).is_err() {
+                    thread::sleep(Duration::from_millis(300));
+                    continue;
+                }
+                let res = guard
+                    .channel
+                    .as_ref()
+                    .map(|ch| read_full_status(ch));
+                match res {
+                    Some(Ok(st)) => return Ok(st),
+                    Some(Err(e)) => {
+                        last_err = e;
+                        guard.channel = None;
+                        thread::sleep(Duration::from_millis(300));
+                    }
+                    None => {}
                 }
             }
         }
 
-        // 即便回读失败，保留连接状态供下次查询
         Err(if last_err.is_empty() {
             "EHOMEWEI 写入失败".to_string()
         } else {

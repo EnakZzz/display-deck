@@ -25,6 +25,8 @@ use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_ROTATION_IDENTITY, DISPLAYCONFIG_ROTATION_ROTATE180,
     DISPLAYCONFIG_ROTATION_ROTATE270, DISPLAYCONFIG_ROTATION_ROTATE90,
     DISPLAYCONFIG_SDR_WHITE_LEVEL, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE, DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE,
+    DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE_0,
     DISPLAYCONFIG_TARGET_DEVICE_NAME, DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY,
     QDC_ONLY_ACTIVE_PATHS,
 };
@@ -80,6 +82,8 @@ struct DisplayConfigSourceDpiScaleSet {
 struct CcdTargetRecord {
     adapter_id: LUID,
     source_id: u32,
+    target_adapter_id: LUID,
+    target_id: u32,
     friendly_name: String,
     monitor_device_path: String,
     output_tech: DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY,
@@ -570,6 +574,8 @@ fn query_ccd_targets() -> HashMap<String, CcdTargetRecord> {
                 CcdTargetRecord {
                     adapter_id: path.sourceInfo.adapterId,
                     source_id: path.sourceInfo.id,
+                    target_adapter_id: path.targetInfo.adapterId,
+                    target_id: path.targetInfo.id,
                     friendly_name,
                     monitor_device_path,
                     output_tech: tgt_name.outputTechnology,
@@ -1027,8 +1033,31 @@ pub fn set_display_mode(
     Ok(())
 }
 
-pub fn set_display_scale(display_id: &str, scale_percent: u32) -> Result<(), String> {
-    let target_idx = DPI_SCALE_VALUES
+/// Enable or disable Windows Advanced Color / HDR for a specific display target.
+pub fn set_hdr_state(display_id: &str, enabled: bool) -> Result<(), String> {
+    let (_, ccd_opt) = resolve_gdi_and_ccd(display_id)
+        .ok_or_else(|| format!("Display not found: {}", display_id))?;
+    let ccd = ccd_opt.ok_or_else(|| format!("CCD target not found: {}", display_id))?;
+    unsafe {
+        let mut req = DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE::default();
+        req.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+            r#type: DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE,
+            size: size_of::<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>() as u32,
+            adapterId: ccd.target_adapter_id,
+            id: ccd.target_id,
+        };
+        req.Anonymous = DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE_0 {
+            value: if enabled { 1 } else { 0 },
+        };
+        let rc = DisplayConfigSetDeviceInfo(&req.header);
+        if rc != 0 {
+            return Err(format!("设置 Windows HDR 状态失败 (code {})", rc));
+        }
+    }
+    Ok(())
+}
+
+pub fn set_display_scale(display_id: &str, scale_percent: u32) -> Result<(), String> {    let target_idx = DPI_SCALE_VALUES
         .iter()
         .position(|&v| v == scale_percent)
         .ok_or_else(|| format!("不支持的缩放比例: {}%", scale_percent))? as i32;
