@@ -194,17 +194,31 @@ export const TaskbarTab: React.FC<TaskbarTabProps> = ({
       {/* Visual Taskbar Position Selector */}
       <div className="card">
         <div className="card-title">
-          <span>{isMac ? "程序坞位置" : "任务栏位置（全局）"}</span>
-          <span
-            className="info-tip"
-            title={
-              isMac
-                ? "同步修改 macOS Dock 方向"
-                : "同步写入系统 StuckRects3 与所有屏幕的 MMStuckRects3"
-            }
-          >
-            <Info size={13} />
+          <span className="row" style={{ gap: 6 }}>
+            <span>{isMac ? "程序坞位置" : "任务栏位置（全局）"}</span>
+            <span
+              className="info-tip"
+              title={
+                isMac
+                  ? "同步修改 macOS Dock 方向"
+                  : "同步写入系统 StuckRects3 与所有屏幕的 MMStuckRects3"
+              }
+            >
+              <Info size={13} />
+            </span>
           </span>
+          {!isMac && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={restarting}
+              onClick={handleRestartShell}
+              title="重启 explorer.exe 使位置或策略变更立即生效（会关闭文件夹窗口）"
+            >
+              <RefreshCw size={12} className={restarting ? "spin" : ""} />
+              <span>{restarting ? "重启中..." : "重启资源管理器"}</span>
+            </button>
+          )}
         </div>
 
         <div className="tb-pos-grid" role="radiogroup" aria-label="任务栏位置">

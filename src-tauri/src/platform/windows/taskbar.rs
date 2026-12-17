@@ -240,10 +240,13 @@ pub fn restart_explorer() -> Result<(), String> {
     // Restore any hidden taskbars first so clean state is saved
     restore_all_taskbars();
 
-    let _ = std::process::Command::new("taskkill")
-        .args(["/F", "/IM", "explorer.exe"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
+    // Also stop Windows Widgets board/service so EdgeUI / Widgets policies reload cleanly
+    for proc in ["WidgetBoard.exe", "WidgetService.exe", "explorer.exe"] {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/IM", proc])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
 
     std::thread::sleep(Duration::from_millis(400));
 

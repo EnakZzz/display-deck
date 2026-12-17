@@ -112,16 +112,15 @@ export const GestureTab: React.FC<GestureTabProps> = ({
             </span>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            {needsRestartShell && (
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={handleRestartExplorer}
-              >
-                <RefreshCw size={12} />
-                <span>重启资源管理器生效</span>
-              </button>
-            )}
+            <button
+              type="button"
+              className={`btn btn-sm ${needsRestartShell ? "btn-primary" : ""}`}
+              onClick={handleRestartExplorer}
+              title="重启 explorer.exe 与小组件进程以立即重载策略（会关闭文件夹窗口）"
+            >
+              <RefreshCw size={12} />
+              <span>重启资源管理器</span>
+            </button>
             <button
               type="button"
               className={`btn btn-sm ${sysSwipeDisabled ? "" : "btn-primary"}`}
