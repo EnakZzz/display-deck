@@ -958,11 +958,78 @@ mod live_tests {
 
     #[test]
     #[ignore]
+    fn live_hdr_with_windows_hdr() {
+        #[cfg(target_os = "windows")]
+        {
+            let displays = platform::get_displays();
+            let target = displays
+                .iter()
+                .find(|d| d.manufacturer_code == "RTK" || d.name.contains("Monitor"))
+                .expect("EHOMEWEI monitor not found");
+            println!(
+                "TARGET {} hdrEnabled={} hdrSupported={}",
+                target.name, target.hdr_enabled, target.hdr_supported
+            );
+            let orig_win_hdr = target.hdr_enabled;
+            if !target.hdr_enabled {
+                match platform::windows::display::set_hdr_state(&target.id, true) {
+                    Ok(_) => println!("win HDR ON"),
+                    Err(e) => println!("win HDR ON err: {}", e),
+                }
+                std::thread::sleep(Duration::from_millis(2000));
+            }
+            let st = ehomewei::query_status();
+            println!(
+                "winhdr=on ehw switch={:?} status={:?}",
+                st.state.as_ref().map(|s| s.hdr_switch),
+                st.state.as_ref().map(|s| s.hdr_status)
+            );
+            for val in [2u8, 1u8] {
+                match ehomewei::set_item(3, 2, val, false) {
+                    Ok(st) => println!(
+                        "after write {} -> switch={:?} status={:?}",
+                        val,
+                        st.state.as_ref().map(|s| s.hdr_switch),
+                        st.state.as_ref().map(|s| s.hdr_status)
+                    ),
+                    Err(e) => println!("write {} err: {}", val, e),
+                }
+                for i in 0..4 {
+                    std::thread::sleep(Duration::from_millis(800));
+                    let st = ehomewei::query_status();
+                    println!(
+                        "  val {} poll {} switch={:?} status={:?} connected={}",
+                        val,
+                        i,
+                        st.state.as_ref().map(|s| s.hdr_switch),
+                        st.state.as_ref().map(|s| s.hdr_status),
+                        st.connected
+                    );
+                }
+            }
+            // 还原现场
+            if !orig_win_hdr {
+                let _ = platform::windows::display::set_hdr_state(&target.id, false);
+                std::thread::sleep(Duration::from_millis(1200));
+            }
+            let st = ehomewei::query_status();
+            if st.state.map(|s| s.hdr_switch) != Some(1) {
+                let _ = ehomewei::set_item(3, 2, 1, false);
+                println!("restored hdrSwitch=1");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
     fn live_hdr_toggle() {
         let before = ehomewei::query_status();
         assert!(before.connected, "EHOMEWEI private HID not connected");
         let orig = before.state.expect("no state").hdr_switch;
         println!("HDR orig hdrSwitch={}", orig);
+        if orig != 1 {
+            let _ = ehomewei::set_item(3, 2, 1, false);
+        }
         // 本机 Q3 Pro 实测：hdrSwitch 0 = 开（hdrStatus=1），1 = 关（hdrStatus=0）
         let on = ehomewei::set_item(3, 2, 0, false).expect("write hdrSwitch=0 failed");
         let st = on.state.expect("no state after on");
@@ -974,8 +1041,6 @@ mod live_tests {
         println!("write 1 -> hdrSwitch={} hdrStatus={}", st2.hdr_switch, st2.hdr_status);
         assert_eq!(st2.hdr_switch, 1);
         assert_eq!(st2.hdr_status, 0);
-        // 还原为测试前状态
-        let _ = ehomewei::set_item(3, 2, orig, false);
     }
 }
 

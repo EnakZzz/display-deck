@@ -119,6 +119,15 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
   const disabled = loading || busyKey !== null;
   const s = status?.state ?? null;
   const connected = !!status?.connected && !!s;
+  const effectiveHdr = s
+    ? s.hdrStatus === 1
+      ? s.hdrSwitch === 2
+        ? 2
+        : 1
+      : s.hdrSwitch === 2
+        ? 2
+        : 0
+    : 0;
 
   if (!status) {
     return (
@@ -151,7 +160,7 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
             {s && (
               <span
                 className={`badge ${s.hdrStatus === 1 ? "badge-accent" : ""}`}
-                title={`设备上报 hdrSwitch=${s.hdrSwitch}（本机实测：0 开 / 1 关 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+                title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
               >
                 HDR {s.hdrStatus === 1 ? "生效中" : "关"}
               </span>
@@ -446,38 +455,47 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     className="segmented segmented-sm"
                     role="radiogroup"
                     aria-label="HDR 模式"
-                    title={`设备上报 hdrSwitch=${s.hdrSwitch}（本机实测：0 开 / 1 关 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+                    title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
                   >
                     {[
-                      { value: 0, label: "开" },
-                      { value: 1, label: "关" },
+                      { value: 0, label: "关" },
+                      { value: 1, label: "开" },
                       { value: 2, label: "自动" },
-                    ].map((opt) => {
-                      // 本机 Q3 Pro 实测：hdrSwitch 0=开、1=关、2=自动（与旧文档标注相反）；
-                      // 选中态以 hdrStatus 表示的实际生效状态为准。
-                      const effectiveValue =
-                        s.hdrSwitch === 2 ? 2 : s.hdrStatus === 1 ? 0 : 1;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={effectiveValue === opt.value}
-                          disabled={disabled}
-                          className={`segmented-btn ${effectiveValue === opt.value ? "active" : ""}`}
-                          onClick={() =>
-                            applyItem(PAGE.hdr, ITEM.hdrSwitch, opt.value, {
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={effectiveHdr === opt.value}
+                        disabled={disabled}
+                        className={`segmented-btn ${effectiveHdr === opt.value ? "active" : ""}`}
+                        onClick={() => {
+                          if (opt.value === effectiveHdr) return;
+                          if (opt.value === 0) {
+                            applyItem(PAGE.hdr, ITEM.hdrSwitch, 0, {
                               key: "hdr",
-                              toast: "已写入 UltraHDR 设定；实际状态以 hdrStatus 为准，稍后刷新即可",
-                            })
+                              confirmText:
+                                "本机固件在写入 HDR 关闭(0)时可能让面板短暂重启并回退；软件只会发送一次、不会自动重试。是否继续？",
+                              toast: "已写入 HDR 设定；实际状态以 hdrStatus 为准，稍后刷新即可",
+                            });
+                            return;
                           }
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+                          applyItem(PAGE.hdr, ITEM.hdrSwitch, opt.value, {
+                            key: "hdr",
+                            toast: "已写入 UltraHDR 设定；实际状态以 hdrStatus 为准，稍后刷新即可",
+                          });
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
-                  {s.hdrSwitch === 2 && s.hdrStatus !== 1 && (
+                  {s.hdrStatus !== 1 && s.hdrSwitch === 1 && (
+                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                      设定为「开」，尚未生效
+                    </span>
+                  )}
+                  {s.hdrStatus !== 1 && s.hdrSwitch === 2 && (
                     <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
                       自动模式，当前未触发
                     </span>

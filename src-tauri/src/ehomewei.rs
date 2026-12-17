@@ -659,97 +659,112 @@ mod win {
         let mut guard = state().lock();
         let offset = response_offset(page, item).unwrap_or(0);
         let dangerous = is_dangerous_item(page, item);
+        // HDR / 比例切换可能让面板/HDMI 短暂重启；这类命令一旦发送成功绝不能再重发，
+        // 否则会陷入「写入 -> 重启 -> 重连 -> 再写入」的无限重启循环。
+        let may_reboot_display = matches!((page, item), (3, 2) | (4, 2) | (1, 5) | (1, 1));
         let mut last_err = String::new();
+        let mut sent = false;
 
-        for send_attempt in 0..4 {
-            if let Err(e) = ensure_open(&mut guard, if send_attempt == 0 { 1500 } else { 6000 }) {
+        // 阶段 1：连接并发送一次写命令。只有在发送本身失败（命令尚未送达）时才重试。
+        for attempt in 0..3 {
+            if let Err(e) = ensure_open(&mut guard, if attempt == 0 { 1500 } else { 2500 }) {
                 last_err = e;
                 continue;
             }
-
             let write_res: Result<(), String> = {
                 let ch = guard.channel.as_ref().unwrap();
                 ch.unlock_brightness();
                 ch.send(CMD_WRITE, &[page, item, value])
             };
+            match write_res {
+                Ok(()) => {
+                    sent = true;
+                    break;
+                }
+                Err(e) => {
+                    last_err = e;
+                    guard.channel = None;
+                    // 若命令可能已经送达设备（设备正在重启），不要重发
+                    if may_reboot_display {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(250));
+                }
+            }
+        }
+        if !sent {
+            return Err(format!(
+                "写入命令未能发送 (0xEF {:02X} {:02X} {:02X})：{}。设备可能正在重连，请稍后刷新状态确认",
+                page, item, value, last_err
+            ));
+        }
 
-            if let Err(e) = write_res {
-                last_err = e;
+        // 阶段 2：只等待设备重连 / 回读，不再重发写命令。
+        let wait_total_ms: u64 = if may_reboot_display { 12_000 } else { 6_500 };
+        let deadline = std::time::Instant::now() + Duration::from_millis(wait_total_ms);
+        let mut mismatch_seen = false;
+
+        if dangerous {
+            // 复位 / 端口切换：等设备恢复后直接刷新状态，不校验值
+            thread::sleep(Duration::from_millis(800));
+            guard.channel = None;
+            while std::time::Instant::now() < deadline {
+                if ensure_open(&mut guard, 1200).is_ok() {
+                    if let Some(ch) = guard.channel.as_ref() {
+                        if let Ok(st) = read_full_status(ch) {
+                            return Ok(st);
+                        }
+                    }
+                }
                 guard.channel = None;
-                // HDR / 比例 / 端口切换可能让设备立即断开 USB；下一轮先等待重连再重试
-                thread::sleep(Duration::from_millis(250));
+                thread::sleep(Duration::from_millis(400));
+            }
+            return Err("命令已发送，但设备尚未恢复响应；请稍后刷新状态确认".to_string());
+        }
+
+        while std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(400));
+            if guard.channel.is_none() && ensure_open(&mut guard, 1000).is_err() {
                 continue;
             }
-
-            if !dangerous {
-                // 等待写入生效 / 设备重连，并回读校验
-                let mut confirmed_val = false;
-                for _ in 0..16 {
-                    thread::sleep(Duration::from_millis(350));
-                    if guard.channel.is_none() && ensure_open(&mut guard, 1200).is_err() {
-                        continue;
-                    }
-                    let maybe_frame = guard
-                        .channel
-                        .as_ref()
-                        .and_then(|c| c.read_page(page, 900, 1));
-                    match maybe_frame {
-                        Some(frame) if frame.get(offset).copied() == Some(value) => {
-                            confirmed_val = true;
-                            break;
+            let frame_opt = guard
+                .channel
+                .as_ref()
+                .and_then(|c| c.read_page(page, 900, 1));
+            match frame_opt {
+                Some(frame) => {
+                    if frame.get(offset).copied() == Some(value) {
+                        // 回读一致：读取完整状态再返回（若读状态失败则继续等，不重发写命令）
+                        if let Some(ch) = guard.channel.as_ref() {
+                            if let Ok(st) = read_full_status(ch) {
+                                return Ok(st);
+                            }
                         }
-                        Some(frame) => {
-                            last_err = format!(
-                                "回读值与目标不一致 (page {} item 0x{:02X}: 当前 {:?}, 期望 {})",
-                                page,
-                                item,
-                                frame.get(offset),
-                                value
-                            );
-                            guard.channel = None;
-                            break;
-                        }
-                        None => {
-                            // 读取超时/设备掉线：关闭旧句柄，下一轮重新枚举
-                            guard.channel = None;
-                        }
-                    }
-                }
-                if !confirmed_val {
-                    continue;
-                }
-            } else {
-                // 复位 / 端口切换等破坏性操作：不校验值，等待设备恢复后刷新状态
-                thread::sleep(Duration::from_millis(800));
-                guard.channel = None;
-                let _ = ensure_open(&mut guard, 4500);
-            }
-
-            for _ in 0..3 {
-                if ensure_open(&mut guard, 2500).is_err() {
-                    thread::sleep(Duration::from_millis(300));
-                    continue;
-                }
-                let res = guard
-                    .channel
-                    .as_ref()
-                    .map(|ch| read_full_status(ch));
-                match res {
-                    Some(Ok(st)) => return Ok(st),
-                    Some(Err(e)) => {
-                        last_err = e;
                         guard.channel = None;
-                        thread::sleep(Duration::from_millis(300));
+                    } else {
+                        mismatch_seen = true;
+                        last_err = format!(
+                            "回读值与目标不一致 (page {} item 0x{:02X}: 当前 {:?}, 期望 {})",
+                            page,
+                            item,
+                            frame.get(offset),
+                            value
+                        );
+                        // 不重发；设备可能还在重启过程中读到旧值，继续等一会儿再读
+                        guard.channel = None;
                     }
-                    None => {}
+                }
+                None => {
+                    // 读取超时（通常是 USB 正在重连）：关闭旧句柄，等待下一轮重新枚举
+                    guard.channel = None;
                 }
             }
         }
 
-        Err(if last_err.is_empty() {
-            "EHOMEWEI 写入失败".to_string()
-        } else {
+        Err(if mismatch_seen && !last_err.is_empty() {
             last_err
+        } else {
+            "命令已发送，设备尚未恢复或回读未确认；请稍后刷新状态，不会自动重发".to_string()
         })
     }
 }
