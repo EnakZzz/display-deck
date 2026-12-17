@@ -53,6 +53,7 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
   const [selectedHz, setSelectedHz] = useState<number>(curHzInt);
   const [applyingMode, setApplyingMode] = useState(false);
   const [applyingScale, setApplyingScale] = useState<number | null>(null);
+  const [applyingHdr, setApplyingHdr] = useState(false);
   const [pendingRevert, setPendingRevert] = useState<PendingModeRevert | null>(null);
 
   const brightBusyRef = useRef(false);
@@ -201,6 +202,21 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
     }
   };
 
+  const handleToggleHdr = async () => {
+    if (applyingHdr) return;
+    const next = !display.hdrEnabled;
+    setApplyingHdr(true);
+    try {
+      const updated = await api.setDisplayHdr(display.id, next);
+      onDisplaysUpdated(updated);
+      onNotify(`显示器 #${display.index} Windows HDR 已${next ? "开启" : "关闭"}`);
+    } catch (e) {
+      onNotify(`切换 Windows HDR 失败: ${e}`);
+    } finally {
+      setApplyingHdr(false);
+    }
+  };
+
   const handleApplyScale = async (scalePct: number) => {
     if (scalePct === display.scalePercent || applyingScale !== null) return;
     setApplyingScale(scalePct);
@@ -338,10 +354,23 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
             )}
 
             {(display.hdrSupported || display.hdrEnabled) && (
-              <span className={`badge ${display.hdrEnabled ? "badge-warn" : ""}`}>
-                <Sparkles size={12} />
-                {display.hdrEnabled ? "HDR 已开启" : "支持 HDR"}
-              </span>
+              <button
+                type="button"
+                className={`btn btn-sm ${display.hdrEnabled ? "btn-primary" : ""}`}
+                style={{ height: 22, padding: "0 8px", fontSize: 11 }}
+                disabled={applyingHdr}
+                onClick={handleToggleHdr}
+                title="切换此显示器的 Windows 系统 HDR"
+              >
+                <Sparkles size={11} />
+                <span>
+                  {applyingHdr
+                    ? "切换中..."
+                    : display.hdrEnabled
+                      ? "Windows HDR 开"
+                      : "Windows HDR 关"}
+                </span>
+              </button>
             )}
           </div>
         </div>

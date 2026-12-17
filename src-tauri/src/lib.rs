@@ -114,6 +114,22 @@ async fn set_display_scale(
 }
 
 #[tauri::command]
+async fn set_display_hdr(
+    state: State<'_, Arc<AppState>>,
+    display_id: String,
+    enabled: bool,
+) -> Result<Vec<DisplayInfo>, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        platform::set_display_hdr(&display_id, enabled)?;
+        std::thread::sleep(Duration::from_millis(350));
+        Ok(refresh_displays_internal(&st))
+    })
+    .await
+    .map_err(|e| format!("切换 HDR 任务异常: {}", e))?
+}
+
+#[tauri::command]
 async fn set_brightness(
     state: State<'_, Arc<AppState>>,
     display_id: String,
@@ -558,13 +574,52 @@ async fn get_ehomewei_status() -> Result<EhomeweiStatus, String> {
 
 #[tauri::command]
 async fn set_ehomewei_item(
+    state: State<'_, Arc<AppState>>,
     page: u8,
     item: u8,
     value: u8,
     confirmed: Option<bool>,
 ) -> Result<EhomeweiStatus, String> {
+    let st = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        ehomewei::set_item(page, item, value, confirmed.unwrap_or(false))
+        // UltraHDR (page 3, item 2):
+        // - 写 1（关）时：先关闭对应屏幕的 Windows HDR，再关闭面板 UltraHDR
+        // - 写 0（开）时：先开启面板 UltraHDR（面板会切换带 HDR 的 EDID），再自动开启 Windows HDR，防止 SDR 信号导致闪屏
+        let is_hdr_toggle = page == ehomewei::PAGE_HDR && item == ehomewei::ITEM_HDR_SWITCH;
+        let find_ehw_display_id = || -> Option<String> {
+            let cache = st.displays_cache.read();
+            cache
+                .iter()
+                .find(|d| d.manufacturer_code.eq_ignore_ascii_case("RTK"))
+                .map(|d| d.id.clone())
+        };
+
+        if is_hdr_toggle && value == 1 {
+            if let Some(id) = find_ehw_display_id() {
+                let _ = platform::set_display_hdr(&id, false);
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
+
+        let res = ehomewei::set_item(page, item, value, confirmed.unwrap_or(false))?;
+
+        if is_hdr_toggle && value == 0 {
+            // 等待面板切出带 HDR 元数据的 EDID 后，自动开启 Windows HDR
+            std::thread::sleep(Duration::from_millis(1200));
+            let displays = refresh_displays_internal(&st);
+            if let Some(target) = displays
+                .iter()
+                .find(|d| d.manufacturer_code.eq_ignore_ascii_case("RTK"))
+            {
+                let _ = platform::set_display_hdr(&target.id, true);
+                std::thread::sleep(Duration::from_millis(400));
+                let _ = refresh_displays_internal(&st);
+            }
+        } else if is_hdr_toggle {
+            let _ = refresh_displays_internal(&st);
+        }
+
+        Ok(res)
     })
     .await
     .map_err(|e| format!("写入 EHOMEWEI 菜单项任务异常: {}", e))?
@@ -839,6 +894,7 @@ pub fn run() {
             get_app_config,
             set_display_mode,
             set_display_scale,
+            set_display_hdr,
             set_brightness,
             set_contrast,
             set_audio_volume,

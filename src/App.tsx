@@ -330,7 +330,11 @@ const MainControlApp: React.FC = () => {
         )}
 
         {tab === "panelosd" && platform && (
-          <PanelOsdTab onNotify={notify} platformOs={platform.os} />
+          <PanelOsdTab
+            onNotify={notify}
+            onDisplaysMayHaveChanged={() => loadAll(true)}
+            platformOs={platform.os}
+          />
         )}
 
         {tab === "wallpaper" && config && (

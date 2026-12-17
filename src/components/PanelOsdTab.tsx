@@ -16,6 +16,7 @@ import { api, EhomeweiStatus } from "../types";
 
 interface PanelOsdTabProps {
   onNotify: (msg: string) => void;
+  onDisplaysMayHaveChanged?: () => void;
   platformOs: string;
 }
 
@@ -46,7 +47,11 @@ const ITEM = {
 
 const SIGHT_LABELS = ["关闭", "样式 1", "样式 2", "样式 3", "样式 4", "样式 5", "样式 6"];
 
-export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }) => {
+export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({
+  onNotify,
+  onDisplaysMayHaveChanged,
+  platformOs,
+}) => {
   const busyRef = useRef(false);
   const pollingRef = useRef(false);
   const draggingRef = useRef(false);
@@ -93,17 +98,10 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
     refresh();
   }, [refresh]);
 
-  // 定时静默同步（3s），使机身 OSD 的手动改动自动反映到软件界面
+  // 窗口重新聚焦时静默同步一次，避免定时轮询干扰面板，同时切回窗口即可看到机身 OSD 的改动
   useEffect(() => {
-    const timer = window.setInterval(async () => {
-      if (
-        document.visibilityState !== "visible" ||
-        busyRef.current ||
-        pollingRef.current ||
-        draggingRef.current
-      ) {
-        return;
-      }
+    const onFocus = async () => {
+      if (busyRef.current || pollingRef.current || draggingRef.current) return;
       pollingRef.current = true;
       try {
         const res = await api.getEhomeweiStatus();
@@ -113,12 +111,13 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
           if (!res.error) setLastError(null);
         }
       } catch {
-        // 静默轮询忽略偶发错误，避免打扰操作
+        // 忽略偶发错误
       } finally {
         pollingRef.current = false;
       }
-    }, 3000);
-    return () => window.clearInterval(timer);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   const applyItem = async (
@@ -138,6 +137,9 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
       setStatus(res);
       syncSliders(res);
       if (res.error) setLastError(res.error);
+      if (page === PAGE.hdr && item === ITEM.hdrSwitch) {
+        onDisplaysMayHaveChanged?.();
+      }
       if (opts?.toast) onNotify(opts.toast);
     } catch (e) {
       const msg = String(e);

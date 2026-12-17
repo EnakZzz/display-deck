@@ -341,6 +341,8 @@ export const api = {
     }),
   setDisplayScale: (displayId: string, scalePercent: number) =>
     invoke<DisplayInfo[]>("set_display_scale", { displayId, scalePercent }),
+  setDisplayHdr: (displayId: string, enabled: boolean) =>
+    invoke<DisplayInfo[]>("set_display_hdr", { displayId, enabled }),
   setBrightness: (displayId: string, value: number) =>
     invoke<void>("set_brightness", { displayId, value }),
   setContrast: (displayId: string, value: number) =>

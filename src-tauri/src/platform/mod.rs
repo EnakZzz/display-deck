@@ -80,6 +80,18 @@ pub fn set_display_scale(display_id: &str, scale_percent: u32) -> Result<(), Str
     }
 }
 
+pub fn set_display_hdr(display_id: &str, enabled: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::display::set_hdr_state(display_id, enabled)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (display_id, enabled);
+        Err("Windows HDR 开关目前仅支持 Windows".into())
+    }
+}
+
 pub fn set_brightness(display_id: &str, value: u32) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
