@@ -12,9 +12,10 @@ import {
   ChevronDown,
   Info,
 } from "lucide-react";
-import { api, EhomeweiStatus } from "../types";
+import { api, EhomeweiStatus, HostHardwareInfo } from "../types";
 
 interface PanelOsdTabProps {
+  hostInfo?: HostHardwareInfo | null;
   onNotify: (msg: string) => void;
   onDisplaysMayHaveChanged?: () => void;
   platformOs: string;
@@ -48,6 +49,7 @@ const ITEM = {
 const SIGHT_LABELS = ["关闭", "样式 1", "样式 2", "样式 3", "样式 4", "样式 5", "样式 6"];
 
 export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({
+  hostInfo,
   onNotify,
   onDisplaysMayHaveChanged,
   platformOs,
@@ -224,8 +226,16 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({
               fontSize: 12,
             }}
           >
-            {lastError ??
-              "未检测到 EHOMEWEI 私有接口。请确认显示器已通过 USB 数据线连接到本机。"}
+            <div>
+              {lastError ??
+                "未检测到 EHOMEWEI 私有接口。请确认显示器已通过 USB 数据线连接到本机。"}
+            </div>
+            {hostInfo && hostInfo.usbIssues.length > 0 && (
+              <div style={{ marginTop: 6, fontWeight: 600 }}>
+                检测到系统 USB 异常：{hostInfo.usbIssues.map((u) => u.name).join(" / ")}
+                —— 请先给便携屏接独立 PD 供电，全部拔线断电 10 秒后重插再点「刷新」。
+              </div>
+            )}
           </div>
         )}
 

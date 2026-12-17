@@ -1,8 +1,8 @@
 use crate::barrier::BarrierEngine;
 use crate::models::{
-    AppRoutingConfig, AppWindowRule, DdcExtras, DisplayInfo, MultiMonitorTaskbarAppMode,
-    PerMonitorTaskbarConfig, Rect, RunningAppInfo, ScrFileInfo, TaskbarPosition,
-    TaskbarSystemState, WallpaperFit,
+    AppRoutingConfig, AppWindowRule, DdcExtras, DisplayInfo, HostHardwareInfo,
+    MultiMonitorTaskbarAppMode, PerMonitorTaskbarConfig, Rect, RunningAppInfo, ScrFileInfo,
+    TaskbarPosition, TaskbarSystemState, WallpaperFit,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -448,5 +448,24 @@ pub fn set_ddc_vcp(display_id: &str, code: u8, value: u32) -> Result<DdcExtras, 
     {
         let _ = (display_id, code, value);
         Err("扩展 DDC/CI 控制目前仅支持 Windows".into())
+    }
+}
+
+pub fn get_host_hardware_info() -> HostHardwareInfo {
+    #[cfg(target_os = "windows")]
+    {
+        windows::host_info::get_host_hardware_info()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        HostHardwareInfo {
+            has_dp_alt_type_c: cfg!(target_os = "macos"),
+            type_c_note: if cfg!(target_os = "macos") {
+                "macOS 雷电 / USB-C 接口默认支持 DP Alt Mode 视频输出".to_string()
+            } else {
+                String::new()
+            },
+            ..Default::default()
+        }
     }
 }

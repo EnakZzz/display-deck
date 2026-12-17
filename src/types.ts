@@ -124,6 +124,36 @@ export interface LinkBandwidthInfo {
   note: string;
 }
 
+export interface GpuPortInfo {
+  connectorType: string;
+  active: boolean;
+  targetName: string | null;
+}
+
+export interface GpuAdapterInfo {
+  name: string;
+  driverVersion: string | null;
+  isVirtual: boolean;
+  ports: GpuPortInfo[];
+}
+
+export interface UsbLinkIssue {
+  name: string;
+  instanceId: string;
+  status: string;
+}
+
+export interface HostHardwareInfo {
+  motherboard: string | null;
+  cpu: string | null;
+  hasDpAltTypeC: boolean;
+  typeCNote: string;
+  gpus: GpuAdapterInfo[];
+  ehomeweiHidPresent: boolean;
+  ehomeweiTouchPresent: boolean;
+  usbIssues: UsbLinkIssue[];
+}
+
 export interface DisplayInfo {
   id: string;
   osHandleId: string;
@@ -405,6 +435,7 @@ export const api = {
     invoke<number>("apply_app_rule_now", { rule }),
   setDdcVcp: (displayId: string, code: number, value: number) =>
     invoke<DdcExtras>("set_ddc_vcp", { displayId, code, value }),
+  getHostHardwareInfo: () => invoke<HostHardwareInfo>("get_host_hardware_info"),
   getEhomeweiStatus: () => invoke<EhomeweiStatus>("get_ehomewei_status"),
   setEhomeweiItem: (
     page: number,

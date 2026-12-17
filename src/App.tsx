@@ -20,6 +20,7 @@ import {
   BarrierStatus,
   DdcExtras,
   DisplayInfo,
+  HostHardwareInfo,
   PlatformInfo,
   ScreensaverGlobalConfig,
   TaskbarAppConfig,
@@ -57,6 +58,7 @@ const MainControlApp: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [platform, setPlatform] = useState<PlatformInfo | null>(null);
+  const [hostInfo, setHostInfo] = useState<HostHardwareInfo | null>(null);
   const [barrierStatus, setBarrierStatus] = useState<BarrierStatus | null>(null);
   const [activeScreensavers, setActiveScreensavers] = useState<string[]>([]);
   const [tab, setTab] = useState<TabId>("inspector");
@@ -85,6 +87,8 @@ const MainControlApp: React.FC = () => {
       setPlatform(plat);
       setBarrierStatus(bStatus);
       setActiveScreensavers(activeSs);
+      // 异步加载主机显卡接口与 USB 线缆诊断信息，不阻塞主列表显示
+      api.getHostHardwareInfo().then(setHostInfo).catch(() => {});
       setSelectedId((prev) =>
         prev && dispList.some((d) => d.id === prev) ? prev : dispList[0]?.id ?? null
       );
@@ -319,6 +323,7 @@ const MainControlApp: React.FC = () => {
         {tab === "inspector" && selectedDisplay && (
           <InspectorTab
             display={selectedDisplay}
+            hostInfo={hostInfo}
             onDisplaysUpdated={setDisplays}
             onDdcUpdated={(displayId: string, ddc: DdcExtras) =>
               setDisplays((prev) =>
@@ -331,6 +336,7 @@ const MainControlApp: React.FC = () => {
 
         {tab === "panelosd" && platform && (
           <PanelOsdTab
+            hostInfo={hostInfo}
             onNotify={notify}
             onDisplaysMayHaveChanged={() => loadAll(true)}
             platformOs={platform.os}

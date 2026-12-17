@@ -170,6 +170,44 @@ pub struct LinkBandwidthInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GpuPortInfo {
+    pub connector_type: String,
+    pub active: bool,
+    pub target_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuAdapterInfo {
+    pub name: String,
+    pub driver_version: Option<String>,
+    pub is_virtual: bool,
+    pub ports: Vec<GpuPortInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbLinkIssue {
+    pub name: String,
+    pub instance_id: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HostHardwareInfo {
+    pub motherboard: Option<String>,
+    pub cpu: Option<String>,
+    pub has_dp_alt_type_c: bool,
+    pub type_c_note: String,
+    pub gpus: Vec<GpuAdapterInfo>,
+    pub ehomewei_hid_present: bool,
+    pub ehomewei_touch_present: bool,
+    pub usb_issues: Vec<UsbLinkIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DisplayInfo {
     pub id: String,
     pub os_handle_id: String,

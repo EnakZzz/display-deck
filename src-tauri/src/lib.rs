@@ -9,9 +9,9 @@ pub mod screensaver;
 use crate::barrier::BarrierEngine;
 use crate::models::{
     AppConfig, AppRoutingConfig, AppWindowRule, BarrierConfig, BarrierStatus, DdcExtras,
-    DisplayInfo, EhomeweiStatus, MultiMonitorTaskbarAppMode, PerMonitorTaskbarVisibility,
-    RunningAppInfo, ScrFileInfo, ScreensaverGlobalConfig, TaskbarPosition, TaskbarSystemState,
-    WallpaperFit,
+    DisplayInfo, EhomeweiStatus, HostHardwareInfo, MultiMonitorTaskbarAppMode,
+    PerMonitorTaskbarVisibility, RunningAppInfo, ScrFileInfo, ScreensaverGlobalConfig,
+    TaskbarPosition, TaskbarSystemState, WallpaperFit,
 };
 use crate::screensaver::{list_folder_images, ScreensaverManager, ScreensaverPayload};
 use parking_lot::RwLock;
@@ -566,6 +566,13 @@ async fn set_ddc_vcp(
 }
 
 #[tauri::command]
+async fn get_host_hardware_info() -> Result<HostHardwareInfo, String> {
+    tauri::async_runtime::spawn_blocking(platform::get_host_hardware_info)
+        .await
+        .map_err(|e| format!("读取主机硬件与接口信息异常: {}", e))
+}
+
+#[tauri::command]
 async fn get_ehomewei_status() -> Result<EhomeweiStatus, String> {
     tauri::async_runtime::spawn_blocking(ehomewei::query_status)
         .await
@@ -920,6 +927,7 @@ pub fn run() {
             update_app_routing_config,
             apply_app_rule_now,
             set_ddc_vcp,
+            get_host_hardware_info,
             get_ehomewei_status,
             set_ehomewei_item,
         ])
@@ -950,6 +958,8 @@ mod live_tests {
         println!("TASKBAR_STATE={}", serde_json::to_string_pretty(&tb).unwrap());
         let ehw = ehomewei::query_status();
         println!("EHOMEWEI_STATUS={}", serde_json::to_string_pretty(&ehw).unwrap());
+        let host = platform::get_host_hardware_info();
+        println!("HOST_HARDWARE={}", serde_json::to_string_pretty(&host).unwrap());
         assert!(!displays.is_empty());
     }
 

@@ -13,11 +13,12 @@ import {
   SlidersHorizontal,
   AlertTriangle,
 } from "lucide-react";
-import { api, DdcExtras, DisplayInfo } from "../types";
+import { api, DdcExtras, DisplayInfo, HostHardwareInfo } from "../types";
 import { GamutChart } from "./GamutChart";
 
 interface InspectorTabProps {
   display: DisplayInfo;
+  hostInfo: HostHardwareInfo | null;
   onDisplaysUpdated: (next: DisplayInfo[]) => void;
   onDdcUpdated: (displayId: string, ddc: DdcExtras) => void;
   onNotify: (msg: string) => void;
@@ -36,6 +37,7 @@ interface PendingModeRevert {
 
 export const InspectorTab: React.FC<InspectorTabProps> = ({
   display,
+  hostInfo,
   onDisplaysUpdated,
   onDdcUpdated,
   onNotify,
@@ -873,6 +875,139 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* Host GPU Ports & Cable Diagnostics */}
+      {hostInfo && (
+        <div className="card">
+          <div className="card-title">
+            <span>显卡接口与线缆诊断</span>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span
+                className={`badge ${hostInfo.hasDpAltTypeC ? "badge-ok" : ""}`}
+                title={hostInfo.typeCNote}
+              >
+                {hostInfo.hasDpAltTypeC ? "支持 Type-C 视频输出" : "无 Type-C 视频输出"}
+                <span className="info-tip" title={hostInfo.typeCNote}>
+                  <Info size={11} />
+                </span>
+              </span>
+              {hostInfo.usbIssues.length > 0 && (
+                <span className="badge badge-warn">
+                  <AlertTriangle size={11} />
+                  USB 端口异常 ({hostInfo.usbIssues.length})
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="stack" style={{ gap: 12 }}>
+            {(hostInfo.motherboard || hostInfo.cpu) && (
+              <div className="spec-list">
+                {hostInfo.motherboard && (
+                  <div className="spec-item">
+                    <span className="spec-label">主板</span>
+                    <span className="spec-val" title={hostInfo.motherboard}>
+                      {hostInfo.motherboard}
+                    </span>
+                  </div>
+                )}
+                {hostInfo.cpu && (
+                  <div className="spec-item">
+                    <span className="spec-label">处理器</span>
+                    <span className="spec-val" title={hostInfo.cpu}>
+                      {hostInfo.cpu}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hostInfo.gpus.map((gpu, idx) => (
+              <div
+                key={`${gpu.name}-${idx}`}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "var(--radius-sm)",
+                  background: "var(--surface-elevated)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                <div className="row-between wrap" style={{ marginBottom: 8 }}>
+                  <span style={{ fontWeight: 600, fontSize: 12.5 }}>{gpu.name}</span>
+                  {gpu.driverVersion && (
+                    <span className="badge tabular">驱动 {gpu.driverVersion}</span>
+                  )}
+                </div>
+
+                {gpu.ports.length > 0 ? (
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    {gpu.ports.map((p, pIdx) => (
+                      <span
+                        key={`${p.connectorType}-${pIdx}`}
+                        className={`badge ${p.active ? "badge-ok" : ""}`}
+                        style={
+                          p.active
+                            ? undefined
+                            : {
+                                borderStyle: "dashed",
+                                color: "var(--text-dim)",
+                                background: "transparent",
+                              }
+                        }
+                      >
+                        <span>{p.connectorType}</span>
+                        <span>·</span>
+                        <span>{p.active ? p.targetName ?? "已连接" : "空闲"}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
+                    未读取到物理输出端口
+                  </span>
+                )}
+              </div>
+            ))}
+
+            {/* 便携屏 USB 数据与线缆状态 */}
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span
+                className={`badge ${hostInfo.ehomeweiHidPresent ? "badge-ok" : ""}`}
+              >
+                便携屏控制 HID · {hostInfo.ehomeweiHidPresent ? "在线" : "未检测到"}
+              </span>
+              <span
+                className={`badge ${hostInfo.ehomeweiTouchPresent ? "badge-ok" : ""}`}
+              >
+                便携屏触摸 USB · {hostInfo.ehomeweiTouchPresent ? "在线" : "未检测到"}
+              </span>
+            </div>
+
+            {hostInfo.usbIssues.length > 0 && (
+              <div
+                style={{
+                  padding: "9px 11px",
+                  borderRadius: "var(--radius-sm)",
+                  background: "var(--warn-soft)",
+                  border: "1px solid rgba(251, 191, 36, 0.3)",
+                  color: "var(--warn)",
+                  fontSize: 12,
+                }}
+              >
+                {hostInfo.usbIssues.map((u, i) => (
+                  <div key={`${u.instanceId}-${i}`} className="row wrap" style={{ gap: 6 }}>
+                    <AlertTriangle size={13} />
+                    <span style={{ fontWeight: 600 }}>{u.name}</span>
+                    <span style={{ opacity: 0.85 }}>
+                      （常见于便携屏仅靠主板 USB 供电不足或双口冲突；建议独立 PD 供电并断电 10 秒重插）
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
