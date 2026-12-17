@@ -323,17 +323,14 @@ async fn start_screensaver_display(
     state: State<'_, Arc<AppState>>,
     display_id: String,
 ) -> Result<(), String> {
-    let displays = {
-        let c = state.displays_cache.read();
-        if c.is_empty() {
-            drop(c);
-            let st = state.inner().clone();
-            tauri::async_runtime::spawn_blocking(move || refresh_displays_internal(&st))
-                .await
-                .map_err(|e| format!("读取显示器失败: {}", e))?
-        } else {
-            c.clone()
-        }
+    let cached = state.displays_cache.read().clone();
+    let displays = if cached.is_empty() {
+        let st = state.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || refresh_displays_internal(&st))
+            .await
+            .map_err(|e| format!("读取显示器失败: {}", e))?
+    } else {
+        cached
     };
     let disp = displays
         .iter()
@@ -358,8 +355,9 @@ async fn stop_screensaver_display(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     display_id: String,
-) {
+) -> Result<(), String> {
     state.screensaver.stop_for_display(&app, &display_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -367,25 +365,26 @@ async fn start_all_screensavers(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let displays = {
-        let c = state.displays_cache.read();
-        if c.is_empty() {
-            drop(c);
-            let st = state.inner().clone();
-            tauri::async_runtime::spawn_blocking(move || refresh_displays_internal(&st))
-                .await
-                .map_err(|e| format!("读取显示器失败: {}", e))?
-        } else {
-            c.clone()
-        }
+    let cached = state.displays_cache.read().clone();
+    let displays = if cached.is_empty() {
+        let st = state.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || refresh_displays_internal(&st))
+            .await
+            .map_err(|e| format!("读取显示器失败: {}", e))?
+    } else {
+        cached
     };
     let scfg = state.config.read().screensaver.clone();
     state.screensaver.start_all(&app, &displays, &scfg, false)
 }
 
 #[tauri::command]
-async fn stop_all_screensavers(app: AppHandle, state: State<'_, Arc<AppState>>) {
+async fn stop_all_screensavers(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
     state.screensaver.stop_all(&app);
+    Ok(())
 }
 
 #[tauri::command]
