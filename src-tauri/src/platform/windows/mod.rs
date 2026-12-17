@@ -7,6 +7,7 @@ pub mod dock;
 pub mod host_info;
 pub mod idle;
 pub mod mouse_hook;
+pub mod raw_touch;
 pub mod scr_host;
 pub mod taskbar;
 pub mod touch;

@@ -585,7 +585,7 @@ impl Default for GestureConfig {
             left_swipe_dock: true,
             bottom_swipe_desktop: true,
             top_swipe_screensaver: true,
-            edge_zone_px: 36,
+            edge_zone_px: 96,
             swipe_distance_px: 90,
         }
     }

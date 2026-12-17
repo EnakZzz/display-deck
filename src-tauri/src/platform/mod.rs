@@ -163,6 +163,7 @@ pub fn set_wallpaper(display_id: &str, path: &str, fit: WallpaperFit) -> Result<
 pub fn start_mouse_barrier(engine: Arc<BarrierEngine>) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        windows::raw_touch::start_raw_touch_listener();
         windows::mouse_hook::start_mouse_barrier(engine)
     }
     #[cfg(target_os = "macos")]

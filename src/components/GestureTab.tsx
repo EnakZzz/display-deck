@@ -219,8 +219,8 @@ export const GestureTab: React.FC<GestureTabProps> = ({
             <input
               id="edge-zone-slider"
               type="range"
-              min={16}
-              max={96}
+              min={24}
+              max={240}
               value={config.edgeZonePx}
               className="range-input"
               onChange={(e) =>

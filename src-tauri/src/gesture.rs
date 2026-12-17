@@ -71,7 +71,9 @@ pub fn on_pointer_down(x: i32, y: i32) {
     if !rect.contains(x, y) {
         return;
     }
-    let edge_px = g.config.edge_zone_px.clamp(12, 120);
+    let base_edge = g.config.edge_zone_px.clamp(16, 280);
+    // On high-res 4K touchscreens (e.g. 3840px wide), 36px is only ~5mm; ensure comfortable edge zone.
+    let edge_px = base_edge.max(rect.width / 32);
 
     let edge = if g.config.left_swipe_dock && (x - rect.left()) <= edge_px {
         Some(TrackedEdge::Left)
@@ -143,6 +145,25 @@ pub fn on_pointer_move(x: i32, y: i32) {
 
 pub fn on_pointer_up() {
     inner().lock().track = None;
+}
+
+/// Map normalized touch digitizer coordinates `(0.0..1.0, 0.0..1.0)` onto the configured target display rect.
+pub fn on_normalized_touch_down(nx: f64, ny: f64) {
+    let rect_opt = inner().lock().target_rect;
+    if let Some(rect) = rect_opt {
+        let x = rect.x + (nx.clamp(0.0, 1.0) * (rect.width.max(1) - 1) as f64).round() as i32;
+        let y = rect.y + (ny.clamp(0.0, 1.0) * (rect.height.max(1) - 1) as f64).round() as i32;
+        on_pointer_down(x, y);
+    }
+}
+
+pub fn on_normalized_touch_move(nx: f64, ny: f64) {
+    let rect_opt = inner().lock().target_rect;
+    if let Some(rect) = rect_opt {
+        let x = rect.x + (nx.clamp(0.0, 1.0) * (rect.width.max(1) - 1) as f64).round() as i32;
+        let y = rect.y + (ny.clamp(0.0, 1.0) * (rect.height.max(1) - 1) as f64).round() as i32;
+        on_pointer_move(x, y);
+    }
 }
 
 #[cfg(test)]
