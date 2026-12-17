@@ -109,9 +109,16 @@ impl ScreensaverManager {
             .build()
             .map_err(|e| format!("Failed to create screensaver window: {}", e))?;
 
-        let _ = platform::position_webview_on_rect(&win, display.bounds);
         let _ = win.show();
+        let _ = platform::position_webview_on_rect(&win, display.bounds);
         let _ = win.set_always_on_top(true);
+        // Second pass after initial DPI scale settlement on mixed-DPI displays
+        let win_clone = win.clone();
+        let bounds = display.bounds;
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            let _ = platform::position_webview_on_rect(&win_clone, bounds);
+        });
 
         self.active.lock().insert(
             display.id.clone(),

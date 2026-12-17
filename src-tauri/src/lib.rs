@@ -318,7 +318,7 @@ fn update_screensaver_config(
 }
 
 #[tauri::command]
-fn start_screensaver_display(
+async fn start_screensaver_display(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     display_id: String,
@@ -327,7 +327,10 @@ fn start_screensaver_display(
         let c = state.displays_cache.read();
         if c.is_empty() {
             drop(c);
-            refresh_displays_internal(&state)
+            let st = state.inner().clone();
+            tauri::async_runtime::spawn_blocking(move || refresh_displays_internal(&st))
+                .await
+                .map_err(|e| format!("读取显示器失败: {}", e))?
         } else {
             c.clone()
         }
@@ -335,7 +338,8 @@ fn start_screensaver_display(
     let disp = displays
         .iter()
         .find(|d| d.id == display_id)
-        .ok_or_else(|| format!("Display not found: {}", display_id))?;
+        .ok_or_else(|| format!("Display not found: {}", display_id))?
+        .clone();
     let dcfg = state
         .config
         .read()
@@ -346,11 +350,11 @@ fn start_screensaver_display(
         .unwrap_or_default();
     state
         .screensaver
-        .start_for_display(&app, disp, &dcfg, false)
+        .start_for_display(&app, &disp, &dcfg, false)
 }
 
 #[tauri::command]
-fn stop_screensaver_display(
+async fn stop_screensaver_display(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     display_id: String,
@@ -359,7 +363,7 @@ fn stop_screensaver_display(
 }
 
 #[tauri::command]
-fn start_all_screensavers(
+async fn start_all_screensavers(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
@@ -367,7 +371,10 @@ fn start_all_screensavers(
         let c = state.displays_cache.read();
         if c.is_empty() {
             drop(c);
-            refresh_displays_internal(&state)
+            let st = state.inner().clone();
+            tauri::async_runtime::spawn_blocking(move || refresh_displays_internal(&st))
+                .await
+                .map_err(|e| format!("读取显示器失败: {}", e))?
         } else {
             c.clone()
         }
@@ -377,7 +384,7 @@ fn start_all_screensavers(
 }
 
 #[tauri::command]
-fn stop_all_screensavers(app: AppHandle, state: State<'_, Arc<AppState>>) {
+async fn stop_all_screensavers(app: AppHandle, state: State<'_, Arc<AppState>>) {
     state.screensaver.stop_all(&app);
 }
 
@@ -902,9 +909,13 @@ pub fn run() {
                         let _ = app.emit("barrier-toggled", new_val);
                     }
                     "start_ss" => {
-                        let displays = state_tray.displays_cache.read().clone();
-                        let scfg = state_tray.config.read().screensaver.clone();
-                        let _ = state_tray.screensaver.start_all(app, &displays, &scfg, false);
+                        let app_h = app.clone();
+                        let st = state_tray.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let displays = st.displays_cache.read().clone();
+                            let scfg = st.config.read().screensaver.clone();
+                            let _ = st.screensaver.start_all(&app_h, &displays, &scfg, false);
+                        });
                     }
                     "stop_ss" => {
                         state_tray.screensaver.stop_all(app);
