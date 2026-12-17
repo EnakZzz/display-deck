@@ -6,13 +6,15 @@ pub mod gesture;
 pub mod models;
 pub mod platform;
 pub mod screensaver;
+pub mod wallpaper_engine;
 
 use crate::barrier::BarrierEngine;
 use crate::models::{
     AppConfig, AppRoutingConfig, AppWindowRule, BarrierConfig, BarrierStatus, DdcExtras,
     DisplayInfo, DockAppItem, EhomeweiStatus, GestureConfig, HostHardwareInfo,
     MultiMonitorTaskbarAppMode, PerMonitorTaskbarVisibility, RunningAppInfo, ScrFileInfo,
-    ScreensaverGlobalConfig, SplitZone, TaskbarPosition, TaskbarSystemState, WallpaperFit,
+    ScreensaverGlobalConfig, SplitZone, TaskbarPosition, TaskbarSystemState,
+    WallpaperEngineStatus, WallpaperFit,
 };
 use crate::screensaver::{list_folder_images, ScreensaverManager, ScreensaverPayload};
 use parking_lot::RwLock;
@@ -784,6 +786,45 @@ async fn set_system_edge_swipe_disabled(disable: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
+async fn get_wallpaper_engine_status() -> Result<WallpaperEngineStatus, String> {
+    tauri::async_runtime::spawn_blocking(wallpaper_engine::query_status)
+        .await
+        .map_err(|e| format!("读取 Wallpaper Engine 状态失败: {}", e))
+}
+
+#[tauri::command]
+async fn apply_we_wallpaper(
+    display_index: u32,
+    project_json_path: String,
+) -> Result<WallpaperEngineStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        wallpaper_engine::apply_wallpaper(display_index, &project_json_path)?;
+        std::thread::sleep(Duration::from_millis(400));
+        Ok(wallpaper_engine::query_status())
+    })
+    .await
+    .map_err(|e| format!("应用 Wallpaper Engine 壁纸异常: {}", e))?
+}
+
+#[tauri::command]
+async fn close_we_wallpaper(display_index: u32) -> Result<WallpaperEngineStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        wallpaper_engine::close_wallpaper(display_index)?;
+        std::thread::sleep(Duration::from_millis(350));
+        Ok(wallpaper_engine::query_status())
+    })
+    .await
+    .map_err(|e| format!("移除 Wallpaper Engine 壁纸异常: {}", e))?
+}
+
+#[tauri::command]
+async fn control_we_playback(action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || wallpaper_engine::control_playback(&action))
+        .await
+        .map_err(|e| format!("控制 Wallpaper Engine 播放异常: {}", e))?
+}
+
+#[tauri::command]
 async fn get_ehomewei_status() -> Result<EhomeweiStatus, String> {
     tauri::async_runtime::spawn_blocking(ehomewei::query_status)
         .await
@@ -1211,6 +1252,10 @@ pub fn run() {
             minimize_gesture_display,
             get_system_edge_swipe_disabled,
             set_system_edge_swipe_disabled,
+            get_wallpaper_engine_status,
+            apply_we_wallpaper,
+            close_we_wallpaper,
+            control_we_playback,
             get_ehomewei_status,
             set_ehomewei_item,
         ])

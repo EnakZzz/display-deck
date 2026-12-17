@@ -205,6 +205,24 @@ export interface DisplayInfo {
   linkBandwidth: LinkBandwidthInfo | null;
 }
 
+export interface WallpaperEngineItem {
+  id: string;
+  title: string;
+  wallpaperType: string;
+  source: string;
+  projectJsonPath: string;
+  previewPath: string | null;
+  folderPath: string;
+}
+
+export interface WallpaperEngineStatus {
+  installed: boolean;
+  running: boolean;
+  exePath: string | null;
+  wallpapers: WallpaperEngineItem[];
+  activeByDisplayIndex: Record<string, string>;
+}
+
 export type WallpaperFit = "fill" | "fit" | "stretch" | "tile" | "center" | "span";
 
 export type UnlockModifier = "ctrl" | "alt" | "shift" | "meta" | "ctrlShift" | "altShift";
@@ -471,6 +489,17 @@ export const api = {
   getSystemEdgeSwipeDisabled: () => invoke<boolean>("get_system_edge_swipe_disabled"),
   setSystemEdgeSwipeDisabled: (disable: boolean) =>
     invoke<boolean>("set_system_edge_swipe_disabled", { disable }),
+  getWallpaperEngineStatus: () =>
+    invoke<WallpaperEngineStatus>("get_wallpaper_engine_status"),
+  applyWeWallpaper: (displayIndex: number, projectJsonPath: string) =>
+    invoke<WallpaperEngineStatus>("apply_we_wallpaper", {
+      displayIndex,
+      projectJsonPath,
+    }),
+  closeWeWallpaper: (displayIndex: number) =>
+    invoke<WallpaperEngineStatus>("close_we_wallpaper", { displayIndex }),
+  controlWePlayback: (action: "play" | "pause" | "mute" | "unmute") =>
+    invoke<void>("control_we_playback", { action }),
   getEhomeweiStatus: () => invoke<EhomeweiStatus>("get_ehomewei_status"),
   setEhomeweiItem: (
     page: number,

@@ -261,6 +261,29 @@ pub struct DisplayInfo {
     pub link_bandwidth: Option<LinkBandwidthInfo>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperEngineItem {
+    pub id: String,
+    pub title: String,
+    pub wallpaper_type: String,
+    pub source: String,
+    pub project_json_path: String,
+    pub preview_path: Option<String>,
+    pub folder_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperEngineStatus {
+    pub installed: bool,
+    pub running: bool,
+    pub exe_path: Option<String>,
+    pub wallpapers: Vec<WallpaperEngineItem>,
+    /// 1-based display index (matching DisplayInfo.index) -> active Wallpaper Engine item id
+    pub active_by_display_index: HashMap<u32, String>,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 pub enum WallpaperFit {
