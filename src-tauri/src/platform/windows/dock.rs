@@ -22,16 +22,22 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Shell::ExtractIconExW;
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetClassNameW, GetIconInfo, GetWindow, GetWindowLongW,
-    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER, HICON,
-    ICONINFO, SWP_SHOWWINDOW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow,
+    GWL_EXSTYLE, GW_OWNER, HICON, ICONINFO, SWP_SHOWWINDOW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOW, WINDOWPLACEMENT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+/// Track HWNDs explicitly minimized on a display (fallback when `rcNormalPosition` is ambiguous).
+static MINIMIZED_DISPLAY_MAP: OnceLock<Mutex<HashMap<isize, String>>> = OnceLock::new();
 
 fn icon_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
     ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn minimized_map() -> &'static Mutex<HashMap<isize, String>> {
+    MINIMIZED_DISPLAY_MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 const IGNORED_EXES: &[&str] = &[
@@ -57,11 +63,24 @@ const IGNORED_CLASSES: &[&str] = &[
 pub fn list_dock_apps(target_display: &DisplayInfo) -> Vec<DockAppItem> {
     let mut items = Vec::new();
     let windows = enumerate_top_level_app_windows();
+    let min_map = minimized_map().lock().clone();
 
     for (hwnd, proc_name, exe_path, title, rect, is_min) in windows {
         let cx = rect.x + rect.width / 2;
         let cy = rect.y + rect.height / 2;
-        let on_target = !is_min && target_display.bounds.contains(cx, cy);
+        let belongs_to_target = if !is_min {
+            target_display.bounds.contains(cx, cy)
+        } else {
+            // For minimized windows, check our recorded display map first, then rcNormalPosition bounds
+            min_map.get(&hwnd).map(|id| id == &target_display.id).unwrap_or(false)
+                || (rect.width > 0 && rect.height > 0 && target_display.bounds.contains(cx, cy))
+        };
+
+        // Only show apps belonging to the current (target) display
+        if !belongs_to_target {
+            continue;
+        }
+
         let icon_data_url = get_cached_exe_icon(&exe_path);
 
         items.push(DockAppItem {
@@ -71,15 +90,14 @@ pub fn list_dock_apps(target_display: &DisplayInfo) -> Vec<DockAppItem> {
             exe_path,
             icon_data_url,
             is_minimized: is_min,
-            on_target_display: on_target,
+            on_target_display: true,
         });
     }
 
-    // Prioritize windows already on the target display, then active (non-minimized) windows
+    // Active windows first, then minimized windows on this display
     items.sort_by(|a, b| {
-        b.on_target_display
-            .cmp(&a.on_target_display)
-            .then_with(|| a.is_minimized.cmp(&b.is_minimized))
+        a.is_minimized
+            .cmp(&b.is_minimized)
             .then_with(|| a.process_name.cmp(&b.process_name))
     });
     items
@@ -157,6 +175,7 @@ pub fn snap_window_to_zone(
 pub fn minimize_display_windows(target_display: &DisplayInfo) -> u32 {
     let windows = enumerate_top_level_app_windows();
     let mut minimized = 0u32;
+    let mut map = minimized_map().lock();
     for (hwnd_raw, _, _, _, rect, is_min) in windows {
         if is_min {
             continue;
@@ -164,6 +183,7 @@ pub fn minimize_display_windows(target_display: &DisplayInfo) -> u32 {
         let cx = rect.x + rect.width / 2;
         let cy = rect.y + rect.height / 2;
         if target_display.bounds.contains(cx, cy) {
+            map.insert(hwnd_raw, target_display.id.clone());
             unsafe {
                 let _ = ShowWindow(HWND(hwnd_raw as *mut core::ffi::c_void), SW_MINIMIZE);
             }
@@ -209,6 +229,16 @@ fn enumerate_top_level_app_windows() -> Vec<(isize, String, String, String, Rect
             }
             if (r.right - r.left) < 120 || (r.bottom - r.top) < 80 {
                 return BOOL(1);
+            }
+        } else {
+            // Minimized windows have GetWindowRect at (-32000,-32000); use GetWindowPlacement.rcNormalPosition
+            // to determine which monitor this window belongs to!
+            let mut wp = WINDOWPLACEMENT {
+                length: size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            if GetWindowPlacement(hwnd, &mut wp).is_ok() {
+                r = wp.rcNormalPosition;
             }
         }
 
