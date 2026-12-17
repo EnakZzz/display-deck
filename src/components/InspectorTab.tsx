@@ -11,6 +11,7 @@ import {
   Check,
   RotateCcw,
   SlidersHorizontal,
+  AlertTriangle,
 } from "lucide-react";
 import { api, DdcExtras, DisplayInfo } from "../types";
 import { GamutChart } from "./GamutChart";
@@ -311,12 +312,26 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
       {/* Live Hardware Controls & Capabilities */}
       <div className="card">
         <div className="row-between wrap" style={{ marginBottom: 12 }}>
-          <div className="row" style={{ gap: 8 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             <span style={{ fontSize: 15, fontWeight: 600 }}>
               #{display.index} {display.name}
             </span>
             {display.isPrimary && <span className="badge badge-accent">主屏</span>}
-            <span className="badge">{display.connectionType}</span>
+            <span
+              className="badge"
+              title={display.linkBandwidth?.note ?? undefined}
+            >
+              {display.linkBandwidth?.interfaceVersion ?? display.connectionType}
+            </span>
+            {display.linkBandwidth?.nearLimit && (
+              <span
+                className="badge badge-warn tabular"
+                title={display.linkBandwidth.note}
+              >
+                <AlertTriangle size={11} />
+                带宽 {Math.round(display.linkBandwidth.utilizationPercent)}% · 逼近上限
+              </span>
+            )}
           </div>
 
           <div className="row wrap" style={{ gap: 6 }}>
@@ -761,6 +776,28 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
                 ({display.bounds.x}, {display.bounds.y})
               </span>
             </div>
+            {display.linkBandwidth && (
+              <div className="spec-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="spec-label row" style={{ gap: 4 }}>
+                  <span>接口规格与带宽占用</span>
+                  <span className="info-tip" title={display.linkBandwidth.note}>
+                    <Info size={11} />
+                  </span>
+                </span>
+                <span
+                  className="spec-val tabular"
+                  style={{
+                    color: display.linkBandwidth.nearLimit ? "var(--warn)" : undefined,
+                  }}
+                >
+                  {display.linkBandwidth.interfaceVersion} ·{" "}
+                  {display.linkBandwidth.requiredGbps.toFixed(2)} /{" "}
+                  {display.linkBandwidth.maxGbps.toFixed(1)} Gbps (
+                  {display.linkBandwidth.utilizationPercent.toFixed(1)}%)
+                  {display.linkBandwidth.nearLimit ? " · 逼近上限" : ""}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

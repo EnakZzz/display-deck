@@ -159,6 +159,17 @@ pub struct EhomeweiStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LinkBandwidthInfo {
+    pub interface_version: String,
+    pub max_gbps: f64,
+    pub required_gbps: f64,
+    pub utilization_percent: f64,
+    pub near_limit: bool,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DisplayInfo {
     pub id: String,
     pub os_handle_id: String,
@@ -208,6 +219,8 @@ pub struct DisplayInfo {
     pub available_modes: Vec<DisplayModeOption>,
     pub available_scales: Vec<u32>,
     pub recommended_scale_percent: Option<u32>,
+    #[serde(default)]
+    pub link_bandwidth: Option<LinkBandwidthInfo>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]

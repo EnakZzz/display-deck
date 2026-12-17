@@ -115,6 +115,15 @@ export interface DisplayModeOption {
   isNative: boolean;
 }
 
+export interface LinkBandwidthInfo {
+  interfaceVersion: string;
+  maxGbps: number;
+  requiredGbps: number;
+  utilizationPercent: number;
+  nearLimit: boolean;
+  note: string;
+}
+
 export interface DisplayInfo {
   id: string;
   osHandleId: string;
@@ -163,6 +172,7 @@ export interface DisplayInfo {
   availableModes: DisplayModeOption[];
   availableScales: number[];
   recommendedScalePercent: number | null;
+  linkBandwidth: LinkBandwidthInfo | null;
 }
 
 export type WallpaperFit = "fill" | "fit" | "stretch" | "tile" | "center" | "span";

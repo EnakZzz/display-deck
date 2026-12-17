@@ -1,6 +1,6 @@
 use crate::edid::{
-    compute_gamut_info, parse_edid, pnp_manufacturer_name, ParsedEdid, DCI_P3_PRIMARIES,
-    SRGB_PRIMARIES,
+    compute_gamut_info, estimate_link_bandwidth, parse_edid, pnp_manufacturer_name, ParsedEdid,
+    DCI_P3_PRIMARIES, SRGB_PRIMARIES,
 };
 use crate::models::{
     compute_aspect_ratio, AudioCapability, ColorGamutInfo, DdcExtras, DisplayInfo,
@@ -225,6 +225,25 @@ pub fn get_displays() -> Vec<DisplayInfo> {
         let (available_modes, available_scales) =
             enumerate_macos_modes_and_scales(disp_id, physical_width);
 
+        let conn_type = if is_builtin {
+            "Internal (eDP)".to_string()
+        } else {
+            "External (DP / HDMI / USB-C)".to_string()
+        };
+        let bpc_val = edid_parsed
+            .as_ref()
+            .and_then(|e| e.bits_per_channel_hint)
+            .or(Some(if is_builtin { 10 } else { 8 }));
+        let link_bandwidth = estimate_link_bandwidth(
+            &conn_type,
+            edid_parsed.as_ref(),
+            physical_width,
+            physical_height,
+            refresh_rate_hz,
+            bpc_val,
+            Some("RGB"),
+        );
+
         displays.push(DisplayInfo {
             id: id_str,
             os_handle_id: disp_id.to_string(),
@@ -284,6 +303,7 @@ pub fn get_displays() -> Vec<DisplayInfo> {
             available_modes,
             available_scales,
             recommended_scale_percent: Some(if is_builtin { 200 } else { 100 }),
+            link_bandwidth,
         });
     }
 

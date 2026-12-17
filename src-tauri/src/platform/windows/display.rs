@@ -1,4 +1,4 @@
-use crate::edid::{parse_edid, pnp_manufacturer_name, ParsedEdid};
+use crate::edid::{estimate_link_bandwidth, parse_edid, pnp_manufacturer_name, ParsedEdid};
 use crate::models::{
     compute_aspect_ratio, AudioCapability, DisplayInfo, DisplayModeOption, Rect, TouchCapability,
 };
@@ -264,6 +264,15 @@ pub fn get_displays() -> Vec<DisplayInfo> {
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| vec![100, 125, 150, 175, 200]);
         let recommended_scale_percent = ccd.and_then(|c| c.recommended_scale);
+        let link_bandwidth = estimate_link_bandwidth(
+            &connection_type,
+            edid_parsed.as_ref(),
+            physical_width,
+            physical_height,
+            refresh_rate_hz,
+            bits_per_channel,
+            color_encoding.as_deref(),
+        );
         let scale_percent = ccd.and_then(|c| c.ccd_scale_percent).unwrap_or(m.scale_percent);
 
         displays.push(DisplayInfo {
@@ -309,6 +318,7 @@ pub fn get_displays() -> Vec<DisplayInfo> {
             available_modes,
             available_scales,
             recommended_scale_percent,
+            link_bandwidth,
         });
     }
 

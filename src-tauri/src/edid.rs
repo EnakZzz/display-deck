@@ -1,4 +1,4 @@
-use crate::models::ColorGamutInfo;
+use crate::models::{ColorGamutInfo, LinkBandwidthInfo};
 
 #[derive(Debug, Clone, Default)]
 pub struct ParsedEdid {
@@ -14,6 +14,10 @@ pub struct ParsedEdid {
     pub gamut: Option<ColorGamutInfo>,
     pub cea_basic_audio: bool,
     pub bits_per_channel_hint: Option<u32>,
+    pub has_hdmi_vsdb: bool,
+    pub has_hf_vsdb: bool,
+    pub hdmi_max_tmds_mhz: Option<u32>,
+    pub hdmi_max_frl_rate: Option<u8>,
 }
 
 /// Standard CIE 1931 xy primaries for common RGB color spaces.
@@ -169,8 +173,40 @@ pub fn parse_edid(raw: &[u8]) -> Option<ParsedEdid> {
                     let header = ext[pos];
                     let tag = (header >> 5) & 0x07;
                     let len = (header & 0x1F) as usize;
+                    let data_end = (pos + 1 + len).min(dtd_start);
+                    let payload = &ext[pos + 1..data_end];
                     if tag == 1 && len >= 3 {
                         out.cea_basic_audio = true;
+                    } else if tag == 3 && payload.len() >= 3 {
+                        // Vendor-Specific Data Block (OUI in little-endian)
+                        let oui = [payload[0], payload[1], payload[2]];
+                        if oui == [0x03, 0x0C, 0x00] {
+                            // HDMI 1.4 Licensing LLC VSDB
+                            out.has_hdmi_vsdb = true;
+                            if payload.len() >= 7 && payload[6] > 0 {
+                                let mhz = payload[6] as u32 * 5;
+                                out.hdmi_max_tmds_mhz = Some(
+                                    out.hdmi_max_tmds_mhz.map_or(mhz, |prev| prev.max(mhz)),
+                                );
+                            }
+                        } else if oui == [0xD8, 0x5D, 0xC4] {
+                            // HDMI 2.0 / 2.1 Forum VSDB (HF-VSDB)
+                            out.has_hf_vsdb = true;
+                            if payload.len() >= 5 && payload[4] > 0 {
+                                let mhz = payload[4] as u32 * 5;
+                                out.hdmi_max_tmds_mhz = Some(
+                                    out.hdmi_max_tmds_mhz.map_or(mhz, |prev| prev.max(mhz)),
+                                );
+                            }
+                            if payload.len() >= 7 {
+                                let frl = (payload[6] >> 4) & 0x0F;
+                                if frl > 0 {
+                                    out.hdmi_max_frl_rate = Some(
+                                        out.hdmi_max_frl_rate.map_or(frl, |prev| prev.max(frl)),
+                                    );
+                                }
+                            }
+                        }
                     }
                     pos += 1 + len;
                 }
@@ -381,6 +417,116 @@ pub fn pnp_manufacturer_name(code: &str) -> &'static str {
     }
 }
 
+/// Estimate video link interface version (e.g. HDMI 2.0 / DisplayPort 1.2+) and bandwidth utilization.
+pub fn estimate_link_bandwidth(
+    connection_type: &str,
+    edid: Option<&ParsedEdid>,
+    physical_width: u32,
+    physical_height: u32,
+    refresh_rate_hz: f64,
+    bits_per_channel: Option<u32>,
+    color_encoding: Option<&str>,
+) -> Option<LinkBandwidthInfo> {
+    if physical_width == 0 || physical_height == 0 || refresh_rate_hz <= 1.0 {
+        return None;
+    }
+
+    let bpc = bits_per_channel.unwrap_or(8).clamp(6, 16) as f64;
+    let enc = color_encoding.unwrap_or("RGB");
+    let bpp = match enc {
+        "YCbCr420" => bpc * 1.5,
+        "YCbCr422" => bpc * 2.0,
+        _ => bpc * 3.0, // RGB / YCbCr444
+    };
+
+    // Standard CVT-R2 / CTA blanking overhead (~7%)
+    let payload_gbps =
+        (physical_width as f64) * (physical_height as f64) * refresh_rate_hz * 1.07 * bpp / 1e9;
+
+    let conn_low = connection_type.to_ascii_lowercase();
+    let (interface_version, max_gbps, required_gbps) = if conn_low.contains("hdmi") {
+        let frl = edid.and_then(|e| e.hdmi_max_frl_rate).unwrap_or(0);
+        if frl > 0 {
+            let max_g = match frl {
+                1 => 9.0,
+                2 => 18.0,
+                3 => 24.0,
+                4 => 32.0,
+                5 => 40.0,
+                _ => 48.0,
+            };
+            let line_g = payload_gbps * (18.0 / 16.0);
+            (format!("HDMI 2.1 ({:.0}G)", max_g), max_g, line_g)
+        } else {
+            let line_g = payload_gbps * 1.25; // TMDS 8b/10b
+            let has_hf = edid.map(|e| e.has_hf_vsdb).unwrap_or(false);
+            let has_14 = edid.map(|e| e.has_hdmi_vsdb).unwrap_or(false);
+            let max_tmds_mhz = edid.and_then(|e| e.hdmi_max_tmds_mhz);
+
+            if has_hf || max_tmds_mhz.map(|m| m > 340).unwrap_or(false) {
+                let mhz = max_tmds_mhz.unwrap_or(600).max(340);
+                let max_g = (mhz as f64) * 3.0 * 10.0 / 1000.0; // 600 MHz -> 18.0 Gbps
+                ("HDMI 2.0".to_string(), max_g, line_g)
+            } else if has_14 {
+                let mhz = max_tmds_mhz.unwrap_or(340);
+                let max_g = (mhz as f64) * 3.0 * 10.0 / 1000.0; // 340 MHz -> 10.2 Gbps
+                ("HDMI 1.4".to_string(), max_g, line_g)
+            } else if line_g > 18.0 {
+                ("HDMI 2.1".to_string(), 48.0, payload_gbps * (18.0 / 16.0))
+            } else if line_g > 10.2 {
+                ("HDMI 2.0".to_string(), 18.0, line_g)
+            } else {
+                ("HDMI 1.4".to_string(), 10.2, line_g)
+            }
+        }
+    } else if conn_low.contains("displayport") || conn_low.contains("edp") {
+        let line_g = payload_gbps * 1.25; // DP 8b/10b (HBR/HBR2/HBR3)
+        let prefix = if conn_low.contains("edp") { "eDP" } else { "DisplayPort" };
+        if line_g > 32.4 {
+            (format!("{} 2.0+", prefix), 80.0, payload_gbps * (132.0 / 128.0))
+        } else if line_g > 21.6 {
+            (format!("{} 1.4", prefix), 32.4, line_g)
+        } else {
+            (format!("{} 1.2+", prefix), 21.6, line_g)
+        }
+    } else if conn_low.contains("dvi") {
+        let line_g = payload_gbps * 1.25;
+        if line_g > 4.95 {
+            ("DVI Dual-Link".to_string(), 9.9, line_g)
+        } else {
+            ("DVI Single-Link".to_string(), 4.95, line_g)
+        }
+    } else {
+        return None;
+    };
+
+    let utilization = ((required_gbps / max_gbps) * 100.0 * 10.0).round() / 10.0;
+    let required_round = (required_gbps * 100.0).round() / 100.0;
+    let max_round = (max_gbps * 10.0).round() / 10.0;
+    let near_limit = utilization >= 85.0;
+
+    let note = if near_limit {
+        format!(
+            "当前信号约 {:.2} / {:.1} Gbps（{:.0}%），已逼近 {} 规格上限，易触发偶发闪屏；建议在显卡控制面板改为 YCbCr 4:2:2、降低刷新率或换用更高规格短线（接口版本由 EDID 估算，不含无源线材 E-Marker 检测）",
+            required_round, max_round, utilization, interface_version
+        )
+    } else {
+        format!(
+            "当前信号约 {:.2} / {:.1} Gbps（{:.0}%），{} 带宽裕量充足（接口版本由 EDID 与当前信号估算；若实际线材规格低于接口上限仍可能闪屏）",
+            required_round, max_round, utilization, interface_version
+        )
+    };
+
+    Some(LinkBandwidthInfo {
+        interface_version,
+        max_gbps: max_round,
+        required_gbps: required_round,
+        utilization_percent: utilization,
+        near_limit,
+        note,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +553,27 @@ mod tests {
         assert!((p3.dci_p3_coverage - 100.0).abs() < 0.1);
         assert!(p3.srgb_coverage > 99.5);
         assert!(p3.srgb_volume > 125.0);
+    }
+
+    #[test]
+    fn test_hdmi_bandwidth_and_near_limit() {
+        let mut edid = ParsedEdid::default();
+        edid.has_hdmi_vsdb = true;
+        edid.has_hf_vsdb = true;
+        edid.hdmi_max_tmds_mhz = Some(600); // HDMI 2.0 18 Gbps
+
+        let rgb = estimate_link_bandwidth("HDMI", Some(&edid), 3840, 2400, 60.0, Some(8), Some("RGB"))
+            .unwrap();
+        assert_eq!(rgb.interface_version, "HDMI 2.0");
+        assert!((rgb.max_gbps - 18.0).abs() < 0.01);
+        assert!(rgb.near_limit);
+        assert!(rgb.utilization_percent > 95.0);
+
+        let yuv422 =
+            estimate_link_bandwidth("HDMI", Some(&edid), 3840, 2400, 60.0, Some(8), Some("YCbCr422"))
+                .unwrap();
+        assert!(!yuv422.near_limit);
+        assert!(yuv422.utilization_percent < 70.0);
     }
 
     #[test]
