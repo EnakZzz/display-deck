@@ -16,13 +16,62 @@ use crate::models::{
 use crate::screensaver::{list_folder_images, ScreensaverManager, ScreensaverPayload};
 use parking_lot::RwLock;
 use serde::Serialize;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_skip_taskbar(false);
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn ensure_single_instance() -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    let mutex_name: Vec<u16> = "Local\\DisplayDeck_SingleInstance_Mutex"
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        if let Ok(h) = CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) {
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                let title: Vec<u16> = "DisplayDeck".encode_utf16().chain(Some(0)).collect();
+                if let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title.as_ptr())) {
+                    if !hwnd.0.is_null() {
+                        let _ = ShowWindow(hwnd, SW_SHOW);
+                        let _ = ShowWindow(hwnd, SW_RESTORE);
+                        let _ = SetForegroundWindow(hwnd);
+                    }
+                }
+                return false;
+            }
+            // Intentionally keep mutex handle alive for the lifetime of the process
+            let _ = h;
+        }
+    }
+    true
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_single_instance() -> bool {
+    true
+}
 
 pub struct AppState {
     pub config: RwLock<AppConfig>,
@@ -770,6 +819,10 @@ fn spawn_background_watchers(app: AppHandle, state: Arc<AppState>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if !ensure_single_instance() {
+        return;
+    }
+
     let initial_cfg = config::load_config();
     let barrier_engine = Arc::new(BarrierEngine::new(initial_cfg.barrier.clone()));
     let state = Arc::new(AppState {
@@ -806,7 +859,7 @@ pub fn run() {
             sync_global_shortcuts(app.handle(), &state);
             spawn_background_watchers(app.handle().clone(), state.clone());
 
-            // Build System Tray
+            // Build System Tray (daemon)
             let show_item = MenuItem::with_id(app, "show", "打开 DisplayDeck", true, None::<&str>)?;
             let toggle_item =
                 MenuItem::with_id(app, "toggle_barrier", "切换鼠标隔离", true, None::<&str>)?;
@@ -814,7 +867,8 @@ pub fn run() {
                 MenuItem::with_id(app, "start_ss", "启动全部屏保", true, None::<&str>)?;
             let stop_ss_item =
                 MenuItem::with_id(app, "stop_ss", "停止全部屏保", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 (Exit)", true, None::<&str>)?;
 
             let menu = Menu::with_items(
                 app,
@@ -823,6 +877,7 @@ pub fn run() {
                     &toggle_item,
                     &start_ss_item,
                     &stop_ss_item,
+                    &sep,
                     &quit_item,
                 ],
             )?;
@@ -830,14 +885,11 @@ pub fn run() {
             let state_tray = state.clone();
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&menu)
-                .tooltip("DisplayDeck")
+                .show_menu_on_left_click(false)
+                .tooltip("DisplayDeck (后台运行中)")
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.unminimize();
-                            let _ = w.set_focus();
-                        }
+                        show_main_window(app);
                     }
                     "toggle_barrier" => {
                         let new_val = {
@@ -858,6 +910,7 @@ pub fn run() {
                         state_tray.screensaver.stop_all(app);
                     }
                     "quit" => {
+                        ALLOW_EXIT.store(true, Ordering::SeqCst);
                         state_tray.screensaver.stop_all(app);
                         platform::restore_all_taskbars();
                         app.exit(0);
@@ -869,13 +922,13 @@ pub fn run() {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
                         ..
+                    }
+                    | TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
                     } = event
                     {
-                        if let Some(w) = tray.app_handle().get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.unminimize();
-                            let _ = w.set_focus();
-                        }
+                        show_main_window(tray.app_handle());
                     }
                 });
 
@@ -889,9 +942,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    // Minimize to tray instead of quitting so mouse barrier & idle screensaver keep running
+                    // Hide into system tray daemon instead of exiting
                     api.prevent_close();
                     let _ = window.hide();
+                    let _ = window.set_skip_taskbar(true);
                 }
             }
         })
@@ -931,8 +985,15 @@ pub fn run() {
             get_ehomewei_status,
             set_ehomewei_item,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running DisplayDeck");
+        .build(tauri::generate_context!())
+        .expect("error while building DisplayDeck")
+        .run(|_app_handle, event| {
+            if let RunEvent::ExitRequested { api, .. } = event {
+                if !ALLOW_EXIT.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]
