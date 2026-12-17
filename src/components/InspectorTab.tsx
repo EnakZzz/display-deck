@@ -55,13 +55,21 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
   const [applyingScale, setApplyingScale] = useState<number | null>(null);
   const [pendingRevert, setPendingRevert] = useState<PendingModeRevert | null>(null);
 
-  const brightTimer = useRef<number | null>(null);
-  const contrastTimer = useRef<number | null>(null);
+  const brightBusyRef = useRef(false);
+  const contrastBusyRef = useRef(false);
+  const committedBrightnessRef = useRef<number | null>(display.brightness.current);
+  const pendingBrightnessRef = useRef<number | null>(null);
+  const committedContrastRef = useRef<number | null>(display.brightness.contrastCurrent);
+  const pendingContrastRef = useRef<number | null>(null);
   const volTimer = useRef<number | null>(null);
 
   useEffect(() => {
     setBrightness(display.brightness.current ?? 50);
     setContrast(display.brightness.contrastCurrent ?? 50);
+    committedBrightnessRef.current = display.brightness.current;
+    pendingBrightnessRef.current = null;
+    committedContrastRef.current = display.brightness.contrastCurrent;
+    pendingContrastRef.current = null;
     setVolume(display.audio.volumePercent ?? 50);
     setMuted(display.audio.muted ?? false);
     setDdc(display.ddc);
@@ -207,20 +215,56 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
     }
   };
 
-  const handleBrightnessChange = (val: number) => {
-    setBrightness(val);
-    if (brightTimer.current) window.clearTimeout(brightTimer.current);
-    brightTimer.current = window.setTimeout(() => {
-      api.setBrightness(display.id, val).catch((e) => onNotify(`亮度调整失败: ${e}`));
-    }, 65);
+  const commitBrightness = async (val: number) => {
+    if (brightBusyRef.current) {
+      pendingBrightnessRef.current = val;
+      return;
+    }
+    if (committedBrightnessRef.current === val) return;
+    brightBusyRef.current = true;
+    const targetId = display.id;
+    try {
+      await api.setBrightness(targetId, val);
+      committedBrightnessRef.current = val;
+    } catch (e) {
+      if (committedBrightnessRef.current != null) {
+        setBrightness(committedBrightnessRef.current);
+      }
+      onNotify(`亮度调整失败: ${e}`);
+    } finally {
+      brightBusyRef.current = false;
+      const queued = pendingBrightnessRef.current;
+      pendingBrightnessRef.current = null;
+      if (queued !== null && queued !== committedBrightnessRef.current) {
+        void commitBrightness(queued);
+      }
+    }
   };
 
-  const handleContrastChange = (val: number) => {
-    setContrast(val);
-    if (contrastTimer.current) window.clearTimeout(contrastTimer.current);
-    contrastTimer.current = window.setTimeout(() => {
-      api.setContrast(display.id, val).catch((e) => onNotify(`对比度调整失败: ${e}`));
-    }, 65);
+  const commitContrast = async (val: number) => {
+    if (contrastBusyRef.current) {
+      pendingContrastRef.current = val;
+      return;
+    }
+    if (committedContrastRef.current === val) return;
+    contrastBusyRef.current = true;
+    const targetId = display.id;
+    try {
+      await api.setContrast(targetId, val);
+      committedContrastRef.current = val;
+    } catch (e) {
+      if (committedContrastRef.current != null) {
+        setContrast(committedContrastRef.current);
+      }
+      onNotify(`对比度调整失败: ${e}`);
+    } finally {
+      contrastBusyRef.current = false;
+      const queued = pendingContrastRef.current;
+      pendingContrastRef.current = null;
+      if (queued !== null && queued !== committedContrastRef.current) {
+        void commitContrast(queued);
+      }
+    }
   };
 
   const handleVolumeChange = (val: number) => {
@@ -315,7 +359,9 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
               value={brightness}
               disabled={!display.brightness.supported}
               className="range-input"
-              onChange={(e) => handleBrightnessChange(Number(e.target.value))}
+              onChange={(e) => setBrightness(Number(e.target.value))}
+              onPointerUp={(e) => commitBrightness(Number(e.currentTarget.value))}
+              onKeyUp={(e) => commitBrightness(Number(e.currentTarget.value))}
             />
             <span className="slider-value tabular">
               {display.brightness.supported ? `${brightness}%` : "—"}
@@ -334,7 +380,9 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
                 max={100}
                 value={contrast}
                 className="range-input"
-                onChange={(e) => handleContrastChange(Number(e.target.value))}
+                onChange={(e) => setContrast(Number(e.target.value))}
+                onPointerUp={(e) => commitContrast(Number(e.currentTarget.value))}
+                onKeyUp={(e) => commitContrast(Number(e.currentTarget.value))}
               />
               <span className="slider-value tabular">{contrast}%</span>
             </div>
@@ -592,11 +640,13 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
                     className="range-input"
                     aria-label="锐度"
                     onChange={(e) => setSharpness(Number(e.target.value))}
-                    onPointerUp={() => {
-                      if (sharpness !== (ddc.sharpnessCurrent ?? 0)) applyDdc(0x87, sharpness);
+                    onPointerUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== (ddc.sharpnessCurrent ?? 0)) applyDdc(0x87, val);
                     }}
-                    onKeyUp={() => {
-                      if (sharpness !== (ddc.sharpnessCurrent ?? 0)) applyDdc(0x87, sharpness);
+                    onKeyUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== (ddc.sharpnessCurrent ?? 0)) applyDdc(0x87, val);
                     }}
                   />
                   <span className="slider-value tabular">{sharpness}</span>

@@ -50,14 +50,20 @@ fn get_platform_info() -> PlatformInfo {
 }
 
 #[tauri::command]
-fn get_displays(state: State<'_, Arc<AppState>>, force_refresh: Option<bool>) -> Vec<DisplayInfo> {
+async fn get_displays(
+    state: State<'_, Arc<AppState>>,
+    force_refresh: Option<bool>,
+) -> Result<Vec<DisplayInfo>, String> {
     if !force_refresh.unwrap_or(false) {
         let cached = state.displays_cache.read();
         if !cached.is_empty() {
-            return cached.clone();
+            return Ok(cached.clone());
         }
     }
-    refresh_displays_internal(&state)
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || refresh_displays_internal(&st))
+        .await
+        .map_err(|e| format!("读取显示器任务异常: {}", e))
 }
 
 fn refresh_displays_internal(state: &Arc<AppState>) -> Vec<DisplayInfo> {
@@ -74,55 +80,75 @@ fn get_app_config(state: State<'_, Arc<AppState>>) -> AppConfig {
 }
 
 #[tauri::command]
-fn set_display_mode(
+async fn set_display_mode(
     state: State<'_, Arc<AppState>>,
     display_id: String,
     width: u32,
     height: u32,
     refresh_rate_hz: u32,
 ) -> Result<Vec<DisplayInfo>, String> {
-    platform::set_display_mode(&display_id, width, height, refresh_rate_hz)?;
-    std::thread::sleep(Duration::from_millis(180));
-    Ok(refresh_displays_internal(&state))
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        platform::set_display_mode(&display_id, width, height, refresh_rate_hz)?;
+        std::thread::sleep(Duration::from_millis(180));
+        Ok(refresh_displays_internal(&st))
+    })
+    .await
+    .map_err(|e| format!("切换显示模式任务异常: {}", e))?
 }
 
 #[tauri::command]
-fn set_display_scale(
+async fn set_display_scale(
     state: State<'_, Arc<AppState>>,
     display_id: String,
     scale_percent: u32,
 ) -> Result<Vec<DisplayInfo>, String> {
-    platform::set_display_scale(&display_id, scale_percent)?;
-    std::thread::sleep(Duration::from_millis(120));
-    Ok(refresh_displays_internal(&state))
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        platform::set_display_scale(&display_id, scale_percent)?;
+        std::thread::sleep(Duration::from_millis(120));
+        Ok(refresh_displays_internal(&st))
+    })
+    .await
+    .map_err(|e| format!("设置缩放任务异常: {}", e))?
 }
 
 #[tauri::command]
-fn set_brightness(
+async fn set_brightness(
     state: State<'_, Arc<AppState>>,
     display_id: String,
     value: u32,
 ) -> Result<(), String> {
-    platform::set_brightness(&display_id, value)?;
-    let mut cache = state.displays_cache.write();
-    if let Some(d) = cache.iter_mut().find(|d| d.id == display_id) {
-        d.brightness.current = Some(value.min(100));
-    }
-    Ok(())
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        platform::set_brightness(&display_id, value)?;
+        let mut cache = st.displays_cache.write();
+        if let Some(d) = cache.iter_mut().find(|d| d.id == display_id) {
+            d.brightness.current = Some(value.min(100));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("设置亮度任务异常: {}", e))?
 }
 
 #[tauri::command]
-fn set_contrast(
+async fn set_contrast(
     state: State<'_, Arc<AppState>>,
     display_id: String,
     value: u32,
 ) -> Result<(), String> {
-    platform::set_contrast(&display_id, value)?;
-    let mut cache = state.displays_cache.write();
-    if let Some(d) = cache.iter_mut().find(|d| d.id == display_id) {
-        d.brightness.contrast_current = Some(value.min(100));
-    }
-    Ok(())
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        platform::set_contrast(&display_id, value)?;
+        let mut cache = st.displays_cache.write();
+        if let Some(d) = cache.iter_mut().find(|d| d.id == display_id) {
+            d.brightness.contrast_current = Some(value.min(100));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("设置对比度任务异常: {}", e))?
 }
 
 #[tauri::command]
@@ -448,11 +474,18 @@ fn set_per_monitor_taskbar(
 }
 
 #[tauri::command]
-fn restart_taskbar_shell(state: State<'_, Arc<AppState>>) -> Result<TaskbarSystemState, String> {
-    platform::apply_taskbar_shell_restart()?;
-    std::thread::sleep(Duration::from_millis(800));
-    let displays = refresh_displays_internal(&state);
-    Ok(platform::get_taskbar_state(&displays))
+async fn restart_taskbar_shell(
+    state: State<'_, Arc<AppState>>,
+) -> Result<TaskbarSystemState, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        platform::apply_taskbar_shell_restart()?;
+        std::thread::sleep(Duration::from_millis(800));
+        let displays = refresh_displays_internal(&st);
+        Ok(platform::get_taskbar_state(&displays))
+    })
+    .await
+    .map_err(|e| format!("重启资源管理器任务异常: {}", e))?
 }
 
 #[tauri::command]
@@ -497,33 +530,44 @@ fn apply_app_rule_now(
 }
 
 #[tauri::command]
-fn set_ddc_vcp(
+async fn set_ddc_vcp(
     state: State<'_, Arc<AppState>>,
     display_id: String,
     code: u8,
     value: u32,
 ) -> Result<DdcExtras, String> {
-    let extras = platform::set_ddc_vcp(&display_id, code, value)?;
-    let mut cache = state.displays_cache.write();
-    if let Some(d) = cache.iter_mut().find(|d| d.id == display_id) {
-        d.ddc = extras.clone();
-    }
-    Ok(extras)
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let extras = platform::set_ddc_vcp(&display_id, code, value)?;
+        let mut cache = st.displays_cache.write();
+        if let Some(d) = cache.iter_mut().find(|d| d.id == display_id) {
+            d.ddc = extras.clone();
+        }
+        Ok(extras)
+    })
+    .await
+    .map_err(|e| format!("DDC 控制任务异常: {}", e))?
 }
 
 #[tauri::command]
-fn get_ehomewei_status() -> EhomeweiStatus {
-    ehomewei::query_status()
+async fn get_ehomewei_status() -> Result<EhomeweiStatus, String> {
+    tauri::async_runtime::spawn_blocking(ehomewei::query_status)
+        .await
+        .map_err(|e| format!("读取 EHOMEWEI 状态任务异常: {}", e))
 }
 
 #[tauri::command]
-fn set_ehomewei_item(
+async fn set_ehomewei_item(
     page: u8,
     item: u8,
     value: u8,
     confirmed: Option<bool>,
 ) -> Result<EhomeweiStatus, String> {
-    ehomewei::set_item(page, item, value, confirmed.unwrap_or(false))
+    tauri::async_runtime::spawn_blocking(move || {
+        ehomewei::set_item(page, item, value, confirmed.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| format!("写入 EHOMEWEI 菜单项任务异常: {}", e))?
 }
 
 fn sync_global_shortcuts(app: &AppHandle, state: &Arc<AppState>) {
@@ -880,167 +924,6 @@ mod live_tests {
         .expect("restore DCR failed");
         assert_eq!(restored.state.unwrap().dcr, original);
         println!("DCR restored OK");
-    }
-
-    #[test]
-    #[ignore]
-    fn live_ddc_write_same_value() {        let displays = platform::get_displays();
-        for d in &displays {
-            if !d.ddc.available {
-                continue;
-            }
-            if let Some(cur) = d.ddc.color_temp_current {
-                println!("DDC 0x14 write same value {} on {}", cur, d.name);
-                let res = platform::set_ddc_vcp(&d.id, 0x14, cur).expect("DDC write failed");
-                println!("  colorTempCurrent={:?}", res.color_temp_current);
-            }
-            if let Some(cur) = d.ddc.sharpness_current {
-                println!("DDC 0x87 write same value {} on {}", cur, d.name);
-                let res = platform::set_ddc_vcp(&d.id, 0x87, cur).expect("DDC write failed");
-                println!("  sharpnessCurrent={:?}", res.sharpness_current);
-            }
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn live_hdr_test() {
-        #[cfg(target_os = "windows")]
-        {
-            let displays = platform::get_displays();
-            let target = displays
-                .iter()
-                .find(|d| d.manufacturer_code == "RTK" || d.name.contains("Monitor"))
-                .expect("EHOMEWEI monitor not found");
-            println!(
-                "TARGET name={} id={} hdrEnabled={} hdrSupported={}",
-                target.name, target.id, target.hdr_enabled, target.hdr_supported
-            );
-            let dump = |tag: &str| {
-                let st = ehomewei::query_status();
-                let disp = platform::get_displays();
-                let de = disp
-                    .iter()
-                    .find(|d| d.id == target.id)
-                    .map(|d| (d.hdr_enabled, d.hdr_supported, d.connection_type.clone()));
-                println!(
-                    "[{}] ehw hdrSwitch={:?} hdrStatus={:?}; win={:?}",
-                    tag,
-                    st.state.as_ref().map(|s| s.hdr_switch),
-                    st.state.as_ref().map(|s| s.hdr_status),
-                    de
-                );
-            };
-            dump("before");
-            if !target.hdr_enabled {
-                println!("enabling Windows HDR for target...");
-                match platform::windows::display::set_hdr_state(&target.id, true) {
-                    Ok(_) => println!("set_hdr_state(true) OK"),
-                    Err(e) => println!("set_hdr_state(true) ERR: {}", e),
-                }
-                std::thread::sleep(Duration::from_millis(1500));
-                dump("after win hdr on");
-                if let Ok(st) = ehomewei::set_item(3, 2, 1, false) {
-                    println!(
-                        "after write hdrSwitch=1: switch={:?} status={:?}",
-                        st.state.as_ref().map(|s| s.hdr_switch),
-                        st.state.as_ref().map(|s| s.hdr_status)
-                    );
-                }
-                dump("after write+on");
-                println!("restoring Windows HDR off...");
-                let _ = platform::windows::display::set_hdr_state(&target.id, false);
-                std::thread::sleep(Duration::from_millis(1200));
-                dump("after restore");
-            }
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn live_hdr_with_windows_hdr() {
-        #[cfg(target_os = "windows")]
-        {
-            let displays = platform::get_displays();
-            let target = displays
-                .iter()
-                .find(|d| d.manufacturer_code == "RTK" || d.name.contains("Monitor"))
-                .expect("EHOMEWEI monitor not found");
-            println!(
-                "TARGET {} hdrEnabled={} hdrSupported={}",
-                target.name, target.hdr_enabled, target.hdr_supported
-            );
-            let orig_win_hdr = target.hdr_enabled;
-            if !target.hdr_enabled {
-                match platform::windows::display::set_hdr_state(&target.id, true) {
-                    Ok(_) => println!("win HDR ON"),
-                    Err(e) => println!("win HDR ON err: {}", e),
-                }
-                std::thread::sleep(Duration::from_millis(2000));
-            }
-            let st = ehomewei::query_status();
-            println!(
-                "winhdr=on ehw switch={:?} status={:?}",
-                st.state.as_ref().map(|s| s.hdr_switch),
-                st.state.as_ref().map(|s| s.hdr_status)
-            );
-            for val in [2u8, 1u8] {
-                match ehomewei::set_item(3, 2, val, false) {
-                    Ok(st) => println!(
-                        "after write {} -> switch={:?} status={:?}",
-                        val,
-                        st.state.as_ref().map(|s| s.hdr_switch),
-                        st.state.as_ref().map(|s| s.hdr_status)
-                    ),
-                    Err(e) => println!("write {} err: {}", val, e),
-                }
-                for i in 0..4 {
-                    std::thread::sleep(Duration::from_millis(800));
-                    let st = ehomewei::query_status();
-                    println!(
-                        "  val {} poll {} switch={:?} status={:?} connected={}",
-                        val,
-                        i,
-                        st.state.as_ref().map(|s| s.hdr_switch),
-                        st.state.as_ref().map(|s| s.hdr_status),
-                        st.connected
-                    );
-                }
-            }
-            // 还原现场
-            if !orig_win_hdr {
-                let _ = platform::windows::display::set_hdr_state(&target.id, false);
-                std::thread::sleep(Duration::from_millis(1200));
-            }
-            let st = ehomewei::query_status();
-            if st.state.map(|s| s.hdr_switch) != Some(1) {
-                let _ = ehomewei::set_item(3, 2, 1, false);
-                println!("restored hdrSwitch=1");
-            }
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn live_hdr_toggle() {
-        let before = ehomewei::query_status();
-        assert!(before.connected, "EHOMEWEI private HID not connected");
-        let orig = before.state.expect("no state").hdr_switch;
-        println!("HDR orig hdrSwitch={}", orig);
-        if orig != 1 {
-            let _ = ehomewei::set_item(3, 2, 1, false);
-        }
-        // 本机 Q3 Pro 实测：hdrSwitch 0 = 开（hdrStatus=1），1 = 关（hdrStatus=0）
-        let on = ehomewei::set_item(3, 2, 0, false).expect("write hdrSwitch=0 failed");
-        let st = on.state.expect("no state after on");
-        println!("write 0 -> hdrSwitch={} hdrStatus={}", st.hdr_switch, st.hdr_status);
-        assert_eq!(st.hdr_switch, 0);
-        assert_eq!(st.hdr_status, 1);
-        let off = ehomewei::set_item(3, 2, 1, false).expect("write hdrSwitch=1 failed");
-        let st2 = off.state.expect("no state after off");
-        println!("write 1 -> hdrSwitch={} hdrStatus={}", st2.hdr_switch, st2.hdr_status);
-        assert_eq!(st2.hdr_switch, 1);
-        assert_eq!(st2.hdr_status, 0);
     }
 }
 

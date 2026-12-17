@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   RefreshCw,
   Sun,
@@ -47,6 +47,7 @@ const ITEM = {
 const SIGHT_LABELS = ["关闭", "样式 1", "样式 2", "样式 3", "样式 4", "样式 5", "样式 6"];
 
 export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }) => {
+  const busyRef = useRef(false);
   const [status, setStatus] = useState<EhomeweiStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -98,7 +99,8 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
   ) => {
     if (opts?.confirmText && !window.confirm(opts.confirmText)) return;
     const key = opts?.key ?? `${page}:${item}`;
-    if (busyKey) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusyKey(key);
     setLastError(null);
     try {
@@ -110,8 +112,10 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
     } catch (e) {
       const msg = String(e);
       setLastError(msg);
+      syncSliders(status);
       onNotify(`面板写入失败: ${msg}`);
     } finally {
+      busyRef.current = false;
       setBusyKey(null);
     }
   };
@@ -250,13 +254,15 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     disabled={disabled}
                     className="range-input"
                     onChange={(e) => setBrightness(Number(e.target.value))}
-                    onPointerUp={() => {
-                      if (brightness !== s.brightness)
-                        applyItem(PAGE.main, ITEM.brightness, brightness, { key: "brightness" });
+                    onPointerUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.brightness)
+                        applyItem(PAGE.main, ITEM.brightness, val, { key: "brightness" });
                     }}
-                    onKeyUp={() => {
-                      if (brightness !== s.brightness)
-                        applyItem(PAGE.main, ITEM.brightness, brightness, { key: "brightness" });
+                    onKeyUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.brightness)
+                        applyItem(PAGE.main, ITEM.brightness, val, { key: "brightness" });
                     }}
                   />
                   <span className="slider-value tabular">{brightness}%</span>
@@ -275,13 +281,15 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     disabled={disabled}
                     className="range-input"
                     onChange={(e) => setContrast(Number(e.target.value))}
-                    onPointerUp={() => {
-                      if (contrast !== s.contrast)
-                        applyItem(PAGE.main, ITEM.contrast, contrast, { key: "contrast" });
+                    onPointerUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.contrast)
+                        applyItem(PAGE.main, ITEM.contrast, val, { key: "contrast" });
                     }}
-                    onKeyUp={() => {
-                      if (contrast !== s.contrast)
-                        applyItem(PAGE.main, ITEM.contrast, contrast, { key: "contrast" });
+                    onKeyUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.contrast)
+                        applyItem(PAGE.main, ITEM.contrast, val, { key: "contrast" });
                     }}
                   />
                   <span className="slider-value tabular">{contrast}%</span>
@@ -311,13 +319,15 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     className="range-input"
                     aria-label="面板音量"
                     onChange={(e) => setVolume(Number(e.target.value))}
-                    onPointerUp={() => {
-                      if (volume !== s.volume)
-                        applyItem(PAGE.main, ITEM.volume, volume, { key: "volume" });
+                    onPointerUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.volume)
+                        applyItem(PAGE.main, ITEM.volume, val, { key: "volume" });
                     }}
-                    onKeyUp={() => {
-                      if (volume !== s.volume)
-                        applyItem(PAGE.main, ITEM.volume, volume, { key: "volume" });
+                    onKeyUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.volume)
+                        applyItem(PAGE.main, ITEM.volume, val, { key: "volume" });
                     }}
                   />
                   <span className="slider-value tabular">
@@ -344,11 +354,13 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     disabled={disabled}
                     className="range-input"
                     onChange={(e) => setHue(Number(e.target.value))}
-                    onPointerUp={() => {
-                      if (hue !== s.hue) applyItem(PAGE.color, ITEM.hue, hue, { key: "hue" });
+                    onPointerUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.hue) applyItem(PAGE.color, ITEM.hue, val, { key: "hue" });
                     }}
-                    onKeyUp={() => {
-                      if (hue !== s.hue) applyItem(PAGE.color, ITEM.hue, hue, { key: "hue" });
+                    onKeyUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.hue) applyItem(PAGE.color, ITEM.hue, val, { key: "hue" });
                     }}
                   />
                   <span className="slider-value tabular">{hue}</span>
@@ -367,15 +379,17 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     disabled={disabled}
                     className="range-input"
                     onChange={(e) => setSaturation(Number(e.target.value))}
-                    onPointerUp={() => {
-                      if (saturation !== s.saturation)
-                        applyItem(PAGE.color, ITEM.saturation, saturation, {
+                    onPointerUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.saturation)
+                        applyItem(PAGE.color, ITEM.saturation, val, {
                           key: "saturation",
                         });
                     }}
-                    onKeyUp={() => {
-                      if (saturation !== s.saturation)
-                        applyItem(PAGE.color, ITEM.saturation, saturation, {
+                    onKeyUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      if (val !== s.saturation)
+                        applyItem(PAGE.color, ITEM.saturation, val, {
                           key: "saturation",
                         });
                     }}

@@ -97,7 +97,6 @@ mod win {
     };
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0,
-        WAIT_TIMEOUT,
     };
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED,
@@ -128,6 +127,7 @@ mod win {
     #[derive(Default)]
     struct WinState {
         channel: Option<Channel>,
+        last_status: Option<EhomeweiStatus>,
     }
 
     fn state() -> &'static Mutex<WinState> {
@@ -264,14 +264,10 @@ mod win {
                 }
                 if pending {
                     let wait = WaitForSingleObject(self.read_event, timeout_ms);
-                    if wait == WAIT_TIMEOUT {
+                    if wait != WAIT_OBJECT_0 {
                         let _ = CancelIoEx(self.read_handle, Some(&ol));
                         let mut n: u32 = 0;
                         let _ = GetOverlappedResult(self.read_handle, &ol, &mut n, true);
-                        return None;
-                    }
-                    if wait != WAIT_OBJECT_0 {
-                        let _ = CancelIoEx(self.read_handle, Some(&ol));
                         return None;
                     }
                 }
@@ -344,9 +340,10 @@ mod win {
             None
         }
 
-        fn unlock_brightness(&self) {
-            let _ = self.send(CMD_BRIGHTNESS_UNLOCK, &[0x01]);
+        fn unlock_brightness(&self) -> Result<(), String> {
+            self.send(CMD_BRIGHTNESS_UNLOCK, &[0x01])?;
             thread::sleep(Duration::from_millis(120));
+            Ok(())
         }
     }
 
@@ -407,9 +404,10 @@ mod win {
                 }
 
                 let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+                // 仅查询 HID 属性与 Caps，使用 desired_access=0 避免干扰其他外设或触发独占拒绝
                 let Ok(h) = CreateFileW(
                     PCWSTR(wide.as_ptr()),
-                    (GENERIC_READ | GENERIC_WRITE).0,
+                    0,
                     FILE_SHARE_READ | FILE_SHARE_WRITE,
                     None,
                     OPEN_EXISTING,
@@ -518,8 +516,6 @@ mod win {
             None
         };
 
-        ch.unlock_brightness();
-
         let p1 = ch.read_page(1, 1200, 3);
         let p2 = ch.read_page(2, 1200, 2);
         let p3 = ch.read_page(3, 1200, 2);
@@ -572,7 +568,10 @@ mod win {
             read_full_status(ch)
         };
         match result {
-            Ok(st) => st,
+            Ok(st) => {
+                guard.last_status = Some(st.clone());
+                st
+            }
             Err(e) => {
                 // 可能刚拔插：下次调用重新枚举
                 guard.channel = None;
@@ -645,6 +644,34 @@ mod win {
         }
     }
 
+    fn set_optimistic_field(st: &mut EhomeweiOsdState, page: u8, item: u8, value: u8) {
+        match (page, item) {
+            (1, 1) => st.rotation180 = value,
+            (1, 2) => st.sight = value,
+            (1, 3) => st.dcr = value,
+            (1, 4) => st.reset = value,
+            (1, 5) => st.port = value,
+            (1, 6 | 0x0C) => st.auto_port = value,
+            (1, 7) => st.mute = value,
+            (1, 8) => st.display_mode = value,
+            (1, 9) => st.volume = value,
+            (1, 0x0A) => st.brightness = value,
+            (1, 0x0B) => st.contrast = value,
+            (2, 1) => st.color_mode = value,
+            (2, 2) => st.hue = value,
+            (2, 3) => st.saturation = value,
+            (3, 1) => st.language = value,
+            (3, 2) => st.hdr_switch = value,
+            (3, 3) => st.music = value,
+            (3, 4) => st.eyeshield = value,
+            (3, 5) => st.text = value,
+            (4, 1) => st.language = value,
+            (4, 2) => st.aspect_ratio = value,
+            (4, 3) => st.free_sync = value,
+            _ => {}
+        }
+    }
+
     pub fn set_item(
         page: u8,
         item: u8,
@@ -656,115 +683,91 @@ mod win {
             return Err("该操作会复位显示器或切换输入端口，需要二次确认".to_string());
         }
 
-        let mut guard = state().lock();
-        let offset = response_offset(page, item).unwrap_or(0);
-        let dangerous = is_dangerous_item(page, item);
-        // HDR / 比例切换可能让面板/HDMI 短暂重启；这类命令一旦发送成功绝不能再重发，
-        // 否则会陷入「写入 -> 重启 -> 重连 -> 再写入」的无限重启循环。
-        let may_reboot_display = matches!((page, item), (3, 2) | (4, 2) | (1, 5) | (1, 1));
-        let mut last_err = String::new();
-        let mut sent = false;
+        // 会改变 HDMI/面板状态、可能触发面板重启的项目：
+        // 这类命令发送成功一次后绝不再重发，只等待重连并读取状态。
+        let critical = matches!(
+            (page, item),
+            (1, 1) | (1, 4) | (1, 5) | (1, 6) | (3, 2) | (4, 2)
+        );
+        let is_brightness = page == 1 && item == 0x0A;
 
-        // 阶段 1：连接并发送一次写命令。只有在发送本身失败（命令尚未送达）时才重试。
-        for attempt in 0..3 {
-            if let Err(e) = ensure_open(&mut guard, if attempt == 0 { 1500 } else { 2500 }) {
-                last_err = e;
-                continue;
+        let mut guard = state().lock();
+        let had_cached_handle = guard.channel.is_some();
+        ensure_open(&mut guard, 1500)?;
+
+        let try_send = |ch: &Channel| -> Result<(), String> {
+            // 只有写亮度需要先发 0x0F 01 解锁；其他项目不额外发送，避免多余报文干扰面板
+            if is_brightness {
+                ch.unlock_brightness()?;
             }
-            let write_res: Result<(), String> = {
-                let ch = guard.channel.as_ref().unwrap();
-                ch.unlock_brightness();
-                ch.send(CMD_WRITE, &[page, item, value])
-            };
-            match write_res {
-                Ok(()) => {
-                    sent = true;
-                    break;
-                }
-                Err(e) => {
-                    last_err = e;
-                    guard.channel = None;
-                    // 若命令可能已经送达设备（设备正在重启），不要重发
-                    if may_reboot_display {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(250));
-                }
+            ch.send(CMD_WRITE, &[page, item, value])
+        };
+
+        let mut send_res = try_send(guard.channel.as_ref().unwrap());
+        // 若复用的旧句柄已失效（如显示器休眠唤醒或 USB 重连过），且为非关键项，重开一次句柄再发
+        if send_res.is_err() && had_cached_handle && !critical {
+            guard.channel = None;
+            if ensure_open(&mut guard, 1500).is_ok() {
+                send_res = try_send(guard.channel.as_ref().unwrap());
             }
         }
-        if !sent {
+        if let Err(e) = send_res {
+            guard.channel = None;
             return Err(format!(
-                "写入命令未能发送 (0xEF {:02X} {:02X} {:02X})：{}。设备可能正在重连，请稍后刷新状态确认",
-                page, item, value, last_err
+                "写入命令发送失败 (0xEF {:02X} {:02X} {:02X})：{}。未自动重发，请稍后刷新确认",
+                page, item, value, e
             ));
         }
 
-        // 阶段 2：只等待设备重连 / 回读，不再重发写命令。
-        let wait_total_ms: u64 = if may_reboot_display { 12_000 } else { 6_500 };
-        let deadline = std::time::Instant::now() + Duration::from_millis(wait_total_ms);
-        let mut mismatch_seen = false;
-
-        if dangerous {
-            // 复位 / 端口切换：等设备恢复后直接刷新状态，不校验值
-            thread::sleep(Duration::from_millis(800));
-            guard.channel = None;
-            while std::time::Instant::now() < deadline {
-                if ensure_open(&mut guard, 1200).is_ok() {
-                    if let Some(ch) = guard.channel.as_ref() {
-                        if let Ok(st) = read_full_status(ch) {
-                            return Ok(st);
-                        }
-                    }
-                }
-                guard.channel = None;
-                thread::sleep(Duration::from_millis(400));
+        if !critical {
+            // 普通滑条/开关项：发送成功后立即返回乐观状态，不再连续回读或重开 HID，
+            // 避免对面板造成额外轮询压力。
+            std::thread::sleep(Duration::from_millis(80));
+            let mut st = guard.last_status.clone().unwrap_or_else(|| EhomeweiStatus {
+                platform_supported: true,
+                connected: true,
+                magic: Some("EHOMEWEI".into()),
+                model: None,
+                device_type: None,
+                error: None,
+                state: Some(EhomeweiOsdState::default()),
+            });
+            st.connected = true;
+            st.error = None;
+            if let Some(ref mut osd) = st.state {
+                set_optimistic_field(osd, page, item, value);
             }
-            return Err("命令已发送，但设备尚未恢复响应；请稍后刷新状态确认".to_string());
+            guard.last_status = Some(st.clone());
+            return Ok(st);
         }
 
+        // 关键项：只发一次，之后仅等待重连并读取状态，绝不重发写命令。
+        let deadline = std::time::Instant::now() + Duration::from_millis(10_000);
+        let mut last_err = String::new();
+        std::thread::sleep(Duration::from_millis(500));
         while std::time::Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(400));
-            if guard.channel.is_none() && ensure_open(&mut guard, 1000).is_err() {
+            if ensure_open(&mut guard, 800).is_err() {
+                std::thread::sleep(Duration::from_millis(250));
                 continue;
             }
-            let frame_opt = guard
-                .channel
-                .as_ref()
-                .and_then(|c| c.read_page(page, 900, 1));
-            match frame_opt {
-                Some(frame) => {
-                    if frame.get(offset).copied() == Some(value) {
-                        // 回读一致：读取完整状态再返回（若读状态失败则继续等，不重发写命令）
-                        if let Some(ch) = guard.channel.as_ref() {
-                            if let Ok(st) = read_full_status(ch) {
-                                return Ok(st);
-                            }
-                        }
-                        guard.channel = None;
-                    } else {
-                        mismatch_seen = true;
-                        last_err = format!(
-                            "回读值与目标不一致 (page {} item 0x{:02X}: 当前 {:?}, 期望 {})",
-                            page,
-                            item,
-                            frame.get(offset),
-                            value
-                        );
-                        // 不重发；设备可能还在重启过程中读到旧值，继续等一会儿再读
-                        guard.channel = None;
-                    }
+            let res = guard.channel.as_ref().map(|ch| read_full_status(ch));
+            match res {
+                Some(Ok(st)) => {
+                    guard.last_status = Some(st.clone());
+                    return Ok(st);
                 }
-                None => {
-                    // 读取超时（通常是 USB 正在重连）：关闭旧句柄，等待下一轮重新枚举
-                    guard.channel = None;
+                Some(Err(e)) => {
+                    last_err = e;
                 }
+                None => {}
             }
+            guard.channel = None;
+            std::thread::sleep(Duration::from_millis(400));
         }
-
-        Err(if mismatch_seen && !last_err.is_empty() {
-            last_err
+        Err(if last_err.is_empty() {
+            "命令已发送，设备尚未恢复响应；请稍后刷新状态确认".to_string()
         } else {
-            "命令已发送，设备尚未恢复或回读未确认；请稍后刷新状态，不会自动重发".to_string()
+            last_err
         })
     }
 }
