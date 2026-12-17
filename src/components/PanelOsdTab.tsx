@@ -48,6 +48,8 @@ const SIGHT_LABELS = ["关闭", "样式 1", "样式 2", "样式 3", "样式 4", 
 
 export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }) => {
   const busyRef = useRef(false);
+  const pollingRef = useRef(false);
+  const draggingRef = useRef(false);
   const [status, setStatus] = useState<EhomeweiStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -91,6 +93,34 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
     refresh();
   }, [refresh]);
 
+  // 定时静默同步（3s），使机身 OSD 的手动改动自动反映到软件界面
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      if (
+        document.visibilityState !== "visible" ||
+        busyRef.current ||
+        pollingRef.current ||
+        draggingRef.current
+      ) {
+        return;
+      }
+      pollingRef.current = true;
+      try {
+        const res = await api.getEhomeweiStatus();
+        if (!busyRef.current && !draggingRef.current) {
+          setStatus(res);
+          syncSliders(res);
+          if (!res.error) setLastError(null);
+        }
+      } catch {
+        // 静默轮询忽略偶发错误，避免打扰操作
+      } finally {
+        pollingRef.current = false;
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const applyItem = async (
     page: number,
     item: number,
@@ -123,15 +153,6 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
   const disabled = loading || busyKey !== null;
   const s = status?.state ?? null;
   const connected = !!status?.connected && !!s;
-  const effectiveHdr = s
-    ? s.hdrStatus === 1
-      ? s.hdrSwitch === 2
-        ? 2
-        : 1
-      : s.hdrSwitch === 2
-        ? 2
-        : 0
-    : 0;
 
   if (!status) {
     return (
@@ -164,7 +185,7 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
             {s && (
               <span
                 className={`badge ${s.hdrStatus === 1 ? "badge-accent" : ""}`}
-                title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+                title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 开 / 1 关 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
               >
                 HDR {s.hdrStatus === 1 ? "生效中" : "关"}
               </span>
@@ -253,8 +274,12 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     value={brightness}
                     disabled={disabled}
                     className="range-input"
+                    onPointerDown={() => {
+                      draggingRef.current = true;
+                    }}
                     onChange={(e) => setBrightness(Number(e.target.value))}
                     onPointerUp={(e) => {
+                      draggingRef.current = false;
                       const val = Number(e.currentTarget.value);
                       if (val !== s.brightness)
                         applyItem(PAGE.main, ITEM.brightness, val, { key: "brightness" });
@@ -280,8 +305,12 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     value={contrast}
                     disabled={disabled}
                     className="range-input"
+                    onPointerDown={() => {
+                      draggingRef.current = true;
+                    }}
                     onChange={(e) => setContrast(Number(e.target.value))}
                     onPointerUp={(e) => {
+                      draggingRef.current = false;
                       const val = Number(e.currentTarget.value);
                       if (val !== s.contrast)
                         applyItem(PAGE.main, ITEM.contrast, val, { key: "contrast" });
@@ -318,8 +347,12 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     disabled={disabled}
                     className="range-input"
                     aria-label="面板音量"
+                    onPointerDown={() => {
+                      draggingRef.current = true;
+                    }}
                     onChange={(e) => setVolume(Number(e.target.value))}
                     onPointerUp={(e) => {
+                      draggingRef.current = false;
                       const val = Number(e.currentTarget.value);
                       if (val !== s.volume)
                         applyItem(PAGE.main, ITEM.volume, val, { key: "volume" });
@@ -353,8 +386,12 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     value={hue}
                     disabled={disabled}
                     className="range-input"
+                    onPointerDown={() => {
+                      draggingRef.current = true;
+                    }}
                     onChange={(e) => setHue(Number(e.target.value))}
                     onPointerUp={(e) => {
+                      draggingRef.current = false;
                       const val = Number(e.currentTarget.value);
                       if (val !== s.hue) applyItem(PAGE.color, ITEM.hue, val, { key: "hue" });
                     }}
@@ -378,8 +415,12 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     value={saturation}
                     disabled={disabled}
                     className="range-input"
+                    onPointerDown={() => {
+                      draggingRef.current = true;
+                    }}
                     onChange={(e) => setSaturation(Number(e.target.value))}
                     onPointerUp={(e) => {
+                      draggingRef.current = false;
                       const val = Number(e.currentTarget.value);
                       if (val !== s.saturation)
                         applyItem(PAGE.color, ITEM.saturation, val, {
@@ -461,7 +502,7 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                   <Zap size={14} />
                   <span style={{ fontSize: 12.5 }}>UltraHDR</span>
                   <span className={`badge ${s.hdrStatus === 1 ? "badge-accent" : ""}`}>
-                    {s.hdrStatus === 1 ? "生效中" : "实际关"}
+                    {s.hdrStatus === 1 ? "生效中" : "未激活"}
                   </span>
                 </div>
                 <div className="row" style={{ gap: 8 }}>
@@ -469,34 +510,25 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                     className="segmented segmented-sm"
                     role="radiogroup"
                     aria-label="HDR 模式"
-                    title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+                    title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 开 / 1 关 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
                   >
                     {[
-                      { value: 0, label: "关" },
-                      { value: 1, label: "开" },
+                      { value: 1, label: "关" },
+                      { value: 0, label: "开" },
                       { value: 2, label: "自动" },
                     ].map((opt) => (
                       <button
                         key={opt.value}
                         type="button"
                         role="radio"
-                        aria-checked={effectiveHdr === opt.value}
+                        aria-checked={s.hdrSwitch === opt.value}
                         disabled={disabled}
-                        className={`segmented-btn ${effectiveHdr === opt.value ? "active" : ""}`}
+                        className={`segmented-btn ${s.hdrSwitch === opt.value ? "active" : ""}`}
                         onClick={() => {
-                          if (opt.value === effectiveHdr) return;
-                          if (opt.value === 0) {
-                            applyItem(PAGE.hdr, ITEM.hdrSwitch, 0, {
-                              key: "hdr",
-                              confirmText:
-                                "本机固件在写入 HDR 关闭(0)时可能让面板短暂重启并回退；软件只会发送一次、不会自动重试。是否继续？",
-                              toast: "已写入 HDR 设定；实际状态以 hdrStatus 为准，稍后刷新即可",
-                            });
-                            return;
-                          }
+                          if (opt.value === s.hdrSwitch) return;
                           applyItem(PAGE.hdr, ITEM.hdrSwitch, opt.value, {
                             key: "hdr",
-                            toast: "已写入 UltraHDR 设定；实际状态以 hdrStatus 为准，稍后刷新即可",
+                            toast: "已切换 UltraHDR 模式",
                           });
                         }}
                       >
@@ -504,16 +536,6 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                       </button>
                     ))}
                   </div>
-                  {s.hdrStatus !== 1 && s.hdrSwitch === 1 && (
-                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      设定为「开」，尚未生效
-                    </span>
-                  )}
-                  {s.hdrStatus !== 1 && s.hdrSwitch === 2 && (
-                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      自动模式，当前未触发
-                    </span>
-                  )}
                 </div>
               </div>
 
