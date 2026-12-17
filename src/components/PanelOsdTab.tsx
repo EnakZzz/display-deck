@@ -149,9 +149,11 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
               <span className="badge tabular">类型 {status.deviceType.join(" / ")}</span>
             )}
             {s && (
-              <span className={`badge ${s.hdrStatus === 1 ? "badge-accent" : ""}`}>
-                HDR {s.hdrSwitch === 0 ? "关" : s.hdrSwitch === 1 ? "开" : "自动"}
-                {s.hdrStatus === 1 ? " · 生效中" : ""}
+              <span
+                className={`badge ${s.hdrStatus === 1 ? "badge-accent" : ""}`}
+                title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+              >
+                HDR {s.hdrStatus === 1 ? "生效中" : "关"}
               </span>
             )}
           </div>
@@ -435,30 +437,49 @@ export const PanelOsdTab: React.FC<PanelOsdTabProps> = ({ onNotify, platformOs }
                 <div className="row" style={{ gap: 8 }}>
                   <Zap size={14} />
                   <span style={{ fontSize: 12.5 }}>UltraHDR</span>
+                  <span className={`badge ${s.hdrStatus === 1 ? "badge-accent" : ""}`}>
+                    {s.hdrStatus === 1 ? "生效中" : "实际关"}
+                  </span>
                 </div>
-                <div className="segmented segmented-sm" role="radiogroup" aria-label="HDR 模式">
-                  {[
-                    { value: 0, label: "关" },
-                    { value: 1, label: "开" },
-                    { value: 2, label: "自动" },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={s.hdrSwitch === opt.value}
-                      disabled={disabled}
-                      className={`segmented-btn ${s.hdrSwitch === opt.value ? "active" : ""}`}
-                      onClick={() =>
-                        applyItem(PAGE.hdr, ITEM.hdrSwitch, opt.value, {
-                          key: "hdr",
-                          toast: "已切换 HDR；设备可能短暂重连，稍后刷新即可",
-                        })
-                      }
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div className="row" style={{ gap: 8 }}>
+                  <div
+                    className="segmented segmented-sm"
+                    role="radiogroup"
+                    aria-label="HDR 模式"
+                    title={`设备上报 hdrSwitch=${s.hdrSwitch}（0 关 / 1 开 / 2 自动），hdrStatus=${s.hdrStatus}（1 生效）`}
+                  >
+                    {[
+                      { value: 0, label: "关" },
+                      { value: 1, label: "开" },
+                      { value: 2, label: "自动" },
+                    ].map((opt) => {
+                      // 以 hdrStatus 表示的实际生效状态为准；hdrSwitch 只作为设定值参考
+                      const effectiveValue = s.hdrStatus === 1 ? s.hdrSwitch : 0;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={effectiveValue === opt.value}
+                          disabled={disabled}
+                          className={`segmented-btn ${effectiveValue === opt.value ? "active" : ""}`}
+                          onClick={() =>
+                            applyItem(PAGE.hdr, ITEM.hdrSwitch, opt.value, {
+                              key: "hdr",
+                              toast: "已写入 UltraHDR 设定；实际状态以 hdrStatus 为准，稍后刷新即可",
+                            })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {s.hdrStatus !== 1 && s.hdrSwitch !== 0 && (
+                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                      设定为「{s.hdrSwitch === 1 ? "开" : "自动"}」，尚未生效
+                    </span>
+                  )}
                 </div>
               </div>
 
