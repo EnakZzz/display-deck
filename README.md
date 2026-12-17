@@ -11,6 +11,12 @@
   - 音频接口检测（EDID CEA-861 + WASAPI / CoreAudio 端点）与实时音量/静音控制
   - 亮度调节（Windows：外接屏 DDC/CI、笔记本内屏 WMI；macOS：DisplayServices / DDC/CI）与对比度调节
   - 触摸屏与手写笔支持检测（Windows `GetPointerDevices` 按屏幕精确映射含最大触控点数；macOS HID Digitizer 检测）
+  - **扩展 DDC/CI 控制**（Windows）：读取显示器 MCCS 能力串并按屏提供输入源 `0x60`、色温预设 `0x14`、锐度 `0x87`、电源模式 `0xD6` 开关；输入源与电源模式带二次确认
+- **EHOMEWEI Q3 Pro 面板 OSD（私有 HID 0xEE / 0xEF，Windows）**
+  - 依据 `EHomeWei-Desktop-Kit` 的 `OSD-PROTOCOL.md`（2026-12 固件升级后实测）接入 USB HID 私有通道（`VID_056A&PID_8191`，usagePage `0xFF00` / usage `1`）
+  - 支持亮度/对比度/音量/静音、色调/饱和度、DCR、准星（6 种样式）、UltraHDR（关/开/自动与生效状态）、显示比例、FreeSync、画面模式
+  - 实验性区域（二次确认后可用）：180° 旋转、输入端口切换、键盘/自动端口、音乐/护眼/文本模式、恢复默认
+  - 写入前自动解锁亮度，写后回读确认；HDR/比例切换造成 USB 短暂重连时给出提示并允许刷新重连；USB 拔插后重新探测
 - **每屏独立壁纸**
   - Windows 原生 `IDesktopWallpaper` COM 接口 / macOS `NSWorkspace` 按屏幕独立设置壁纸与适配模式
 - **每屏独立屏保**

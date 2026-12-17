@@ -91,6 +91,74 @@ pub struct DisplayModeOption {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VcpEnumOption {
+    pub value: u32,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DdcExtras {
+    pub available: bool,
+    pub model: Option<String>,
+    pub raw_caps: Option<String>,
+    pub input_source_current: Option<u32>,
+    pub input_source_options: Vec<VcpEnumOption>,
+    pub color_temp_current: Option<u32>,
+    pub color_temp_options: Vec<VcpEnumOption>,
+    pub sharpness_current: Option<u32>,
+    pub sharpness_max: u32,
+    pub volume_current: Option<u32>,
+    pub volume_max: u32,
+    pub power_mode_current: Option<u32>,
+    pub power_mode_options: Vec<VcpEnumOption>,
+    pub osd_button_control: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EhomeweiOsdState {
+    pub rotation180: u8,
+    pub sight: u8,
+    pub dcr: u8,
+    pub reset: u8,
+    pub port: u8,
+    pub auto_port: u8,
+    pub mute: u8,
+    pub display_mode: u8,
+    pub volume: u8,
+    pub brightness: u8,
+    pub contrast: u8,
+    pub red: u8,
+    pub green: u8,
+    pub blue: u8,
+    pub color_mode: u8,
+    pub hue: u8,
+    pub saturation: u8,
+    pub language: u8,
+    pub hdr_switch: u8,
+    pub hdr_status: u8,
+    pub music: u8,
+    pub eyeshield: u8,
+    pub text: u8,
+    pub aspect_ratio: u8,
+    pub free_sync: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EhomeweiStatus {
+    pub platform_supported: bool,
+    pub connected: bool,
+    pub magic: Option<String>,
+    pub model: Option<String>,
+    pub device_type: Option<Vec<u8>>,
+    pub error: Option<String>,
+    pub state: Option<EhomeweiOsdState>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DisplayInfo {
     pub id: String,
     pub os_handle_id: String,
@@ -134,6 +202,8 @@ pub struct DisplayInfo {
     pub brightness: BrightnessCapability,
     pub touch: TouchCapability,
     pub current_wallpaper: Option<String>,
+    #[serde(default)]
+    pub ddc: DdcExtras,
 
     pub available_modes: Vec<DisplayModeOption>,
     pub available_scales: Vec<u32>,

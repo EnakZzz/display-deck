@@ -1,6 +1,7 @@
 pub mod app_routing;
 pub mod audio;
 pub mod brightness;
+pub mod ddc;
 pub mod display;
 pub mod idle;
 pub mod mouse_hook;

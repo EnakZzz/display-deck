@@ -10,13 +10,15 @@ import {
   Sparkles,
   Check,
   RotateCcw,
+  SlidersHorizontal,
 } from "lucide-react";
-import { api, DisplayInfo } from "../types";
+import { api, DdcExtras, DisplayInfo } from "../types";
 import { GamutChart } from "./GamutChart";
 
 interface InspectorTabProps {
   display: DisplayInfo;
   onDisplaysUpdated: (next: DisplayInfo[]) => void;
+  onDdcUpdated: (displayId: string, ddc: DdcExtras) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -34,12 +36,16 @@ interface PendingModeRevert {
 export const InspectorTab: React.FC<InspectorTabProps> = ({
   display,
   onDisplaysUpdated,
+  onDdcUpdated,
   onNotify,
 }) => {
   const [brightness, setBrightness] = useState<number>(display.brightness.current ?? 50);
   const [contrast, setContrast] = useState<number>(display.brightness.contrastCurrent ?? 50);
   const [volume, setVolume] = useState<number>(display.audio.volumePercent ?? 50);
   const [muted, setMuted] = useState<boolean>(display.audio.muted ?? false);
+  const [ddc, setDdc] = useState<DdcExtras>(display.ddc);
+  const [sharpness, setSharpness] = useState<number>(display.ddc.sharpnessCurrent ?? 0);
+  const [ddcBusy, setDdcBusy] = useState(false);
 
   const curResKey = `${display.physicalWidth}x${display.physicalHeight}`;
   const curHzInt = Math.round(display.refreshRateHz);
@@ -58,13 +64,38 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
     setContrast(display.brightness.contrastCurrent ?? 50);
     setVolume(display.audio.volumePercent ?? 50);
     setMuted(display.audio.muted ?? false);
+    setDdc(display.ddc);
+    setSharpness(display.ddc.sharpnessCurrent ?? 0);
   }, [
     display.id,
     display.brightness.current,
     display.brightness.contrastCurrent,
     display.audio.volumePercent,
     display.audio.muted,
+    display.ddc,
   ]);
+
+  const applyDdc = async (
+    code: number,
+    value: number,
+    confirmText?: string,
+    toast?: string
+  ) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    if (ddcBusy) return;
+    setDdcBusy(true);
+    try {
+      const next = await api.setDdcVcp(display.id, code, value);
+      setDdc(next);
+      setSharpness(next.sharpnessCurrent ?? sharpness);
+      onDdcUpdated(display.id, next);
+      if (toast) onNotify(toast);
+    } catch (e) {
+      onNotify(`DDC/CI 控制失败: ${e}`);
+    } finally {
+      setDdcBusy(false);
+    }
+  };
 
   useEffect(() => {
     setSelectedRes(`${display.physicalWidth}x${display.physicalHeight}`);
@@ -478,6 +509,138 @@ export const InspectorTab: React.FC<InspectorTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Extended DDC/CI panel controls */}
+      {ddc.available && (
+        <div className="card">
+          <div className="card-title">
+            <span className="row" style={{ gap: 7 }}>
+              <SlidersHorizontal size={14} />
+              <span>扩展 DDC/CI 控制</span>
+            </span>
+            {ddc.model && <span className="badge tabular">{ddc.model}</span>}
+          </div>
+
+          <div className="stack" style={{ gap: 11 }}>
+            {(ddc.inputSourceOptions.length > 0 || ddc.inputSourceCurrent != null) && (
+              <div className="setting-row" style={{ paddingTop: 0 }}>
+                <span style={{ fontSize: 12.5 }}>输入源</span>
+                <select
+                  className="select tabular"
+                  style={{ minWidth: 170 }}
+                  disabled={ddcBusy}
+                  value={ddc.inputSourceCurrent ?? ""}
+                  onChange={(e) =>
+                    applyDdc(
+                      0x60,
+                      Number(e.target.value),
+                      "切换输入源可能导致当前显示器失去信号，需要在显示器上切回。确定继续？",
+                      "已发送输入源切换命令"
+                    )
+                  }
+                >
+                  {ddc.inputSourceCurrent != null &&
+                    !ddc.inputSourceOptions.some((o) => o.value === ddc.inputSourceCurrent) && (
+                      <option value={ddc.inputSourceCurrent}>
+                        当前 0x{ddc.inputSourceCurrent.toString(16).toUpperCase()}
+                      </option>
+                    )}
+                  {ddc.inputSourceOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {(ddc.colorTempOptions.length > 0 || ddc.colorTempCurrent != null) && (
+              <div className="setting-row">
+                <span style={{ fontSize: 12.5 }}>色温预设</span>
+                <select
+                  className="select tabular"
+                  style={{ minWidth: 170 }}
+                  disabled={ddcBusy}
+                  value={ddc.colorTempCurrent ?? ""}
+                  onChange={(e) => applyDdc(0x14, Number(e.target.value))}
+                >
+                  {ddc.colorTempCurrent != null &&
+                    !ddc.colorTempOptions.some((o) => o.value === ddc.colorTempCurrent) && (
+                      <option value={ddc.colorTempCurrent}>
+                        当前 0x{ddc.colorTempCurrent.toString(16).toUpperCase()}
+                      </option>
+                    )}
+                  {ddc.colorTempOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {ddc.sharpnessCurrent != null && (
+              <div className="setting-row">
+                <span style={{ fontSize: 12.5 }}>锐度</span>
+                <div className="row" style={{ gap: 10, minWidth: 240 }}>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(1, ddc.sharpnessMax || 100)}
+                    value={sharpness}
+                    disabled={ddcBusy}
+                    className="range-input"
+                    aria-label="锐度"
+                    onChange={(e) => setSharpness(Number(e.target.value))}
+                    onPointerUp={() => {
+                      if (sharpness !== (ddc.sharpnessCurrent ?? 0)) applyDdc(0x87, sharpness);
+                    }}
+                    onKeyUp={() => {
+                      if (sharpness !== (ddc.sharpnessCurrent ?? 0)) applyDdc(0x87, sharpness);
+                    }}
+                  />
+                  <span className="slider-value tabular">{sharpness}</span>
+                </div>
+              </div>
+            )}
+
+            {ddc.powerModeOptions.length > 0 && (
+              <div
+                className="setting-row"
+                style={{ borderBottom: "none", paddingBottom: 0 }}
+              >
+                <span style={{ fontSize: 12.5 }}>电源模式</span>
+                <select
+                  className="select tabular"
+                  style={{ minWidth: 170 }}
+                  disabled={ddcBusy}
+                  value={ddc.powerModeCurrent ?? ""}
+                  onChange={(e) =>
+                    applyDdc(
+                      0xD6,
+                      Number(e.target.value),
+                      "切换电源模式可能让显示器进入待机/关闭状态，屏幕会熄灭。确定继续？",
+                      "已发送电源模式命令"
+                    )
+                  }
+                >
+                  {ddc.powerModeCurrent != null &&
+                    !ddc.powerModeOptions.some((o) => o.value === ddc.powerModeCurrent) && (
+                      <option value={ddc.powerModeCurrent}>
+                        当前 0x{ddc.powerModeCurrent.toString(16).toUpperCase()}
+                      </option>
+                    )}
+                  {ddc.powerModeOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Hardware Specs Grid */}
       <div className="grid-2">

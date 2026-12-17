@@ -48,6 +48,66 @@ export interface TouchCapability {
   deviceNames: string[];
 }
 
+export interface VcpEnumOption {
+  value: number;
+  label: string;
+}
+
+export interface DdcExtras {
+  available: boolean;
+  model: string | null;
+  rawCaps: string | null;
+  inputSourceCurrent: number | null;
+  inputSourceOptions: VcpEnumOption[];
+  colorTempCurrent: number | null;
+  colorTempOptions: VcpEnumOption[];
+  sharpnessCurrent: number | null;
+  sharpnessMax: number;
+  volumeCurrent: number | null;
+  volumeMax: number;
+  powerModeCurrent: number | null;
+  powerModeOptions: VcpEnumOption[];
+  osdButtonControl: boolean;
+}
+
+export interface EhomeweiOsdState {
+  rotation180: number;
+  sight: number;
+  dcr: number;
+  reset: number;
+  port: number;
+  autoPort: number;
+  mute: number;
+  displayMode: number;
+  volume: number;
+  brightness: number;
+  contrast: number;
+  red: number;
+  green: number;
+  blue: number;
+  colorMode: number;
+  hue: number;
+  saturation: number;
+  language: number;
+  hdrSwitch: number;
+  hdrStatus: number;
+  music: number;
+  eyeshield: number;
+  text: number;
+  aspectRatio: number;
+  freeSync: number;
+}
+
+export interface EhomeweiStatus {
+  platformSupported: boolean;
+  connected: boolean;
+  magic: string | null;
+  model: string | null;
+  deviceType: number[] | null;
+  error: string | null;
+  state: EhomeweiOsdState | null;
+}
+
 export interface DisplayModeOption {
   width: number;
   height: number;
@@ -98,6 +158,7 @@ export interface DisplayInfo {
   brightness: BrightnessCapability;
   touch: TouchCapability;
   currentWallpaper: string | null;
+  ddc: DdcExtras;
 
   availableModes: DisplayModeOption[];
   availableScales: number[];
@@ -330,4 +391,19 @@ export const api = {
     invoke<void>("update_app_routing_config", { appRouting }),
   applyAppRuleNow: (rule: AppWindowRule) =>
     invoke<number>("apply_app_rule_now", { rule }),
+  setDdcVcp: (displayId: string, code: number, value: number) =>
+    invoke<DdcExtras>("set_ddc_vcp", { displayId, code, value }),
+  getEhomeweiStatus: () => invoke<EhomeweiStatus>("get_ehomewei_status"),
+  setEhomeweiItem: (
+    page: number,
+    item: number,
+    value: number,
+    confirmed = false
+  ) =>
+    invoke<EhomeweiStatus>("set_ehomewei_item", {
+      page,
+      item,
+      value,
+      confirmed,
+    }),
 };

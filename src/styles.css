@@ -778,6 +778,22 @@ body,
   animation: spin 0.9s linear infinite;
 }
 
+details.card > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.card > summary:hover {
+  color: var(--accent);
+}
+
+details.card[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+details.card > summary svg {
+  transition: transform 0.15s;
+}
+
 /* Taskbar Position Visual Picker */
 .tb-pos-grid {
   display: grid;

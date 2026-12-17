@@ -10,6 +10,7 @@ import {
   ShieldOff,
   PanelBottom,
   AppWindow,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   api,
@@ -17,6 +18,7 @@ import {
   AppRoutingConfig,
   BarrierConfig,
   BarrierStatus,
+  DdcExtras,
   DisplayInfo,
   PlatformInfo,
   ScreensaverGlobalConfig,
@@ -30,9 +32,10 @@ import { ScreensaverTab } from "./components/ScreensaverTab";
 import { BarrierTab } from "./components/BarrierTab";
 import { TaskbarTab } from "./components/TaskbarTab";
 import { AppRoutingTab } from "./components/AppRoutingTab";
+import { PanelOsdTab } from "./components/PanelOsdTab";
 import { ScreensaverView } from "./components/ScreensaverView";
 
-type TabId = "inspector" | "wallpaper" | "screensaver" | "barrier" | "taskbar" | "apps";
+type TabId = "inspector" | "panelosd" | "wallpaper" | "screensaver" | "barrier" | "taskbar" | "apps";
 
 export const App: React.FC = () => {
   const params = new URLSearchParams(window.location.search);
@@ -242,6 +245,16 @@ const MainControlApp: React.FC = () => {
           <button
             type="button"
             role="tab"
+            aria-selected={tab === "panelosd"}
+            className={`segmented-btn ${tab === "panelosd" ? "active" : ""}`}
+            onClick={() => setTab("panelosd")}
+          >
+            <SlidersHorizontal size={13} />
+            <span>面板 OSD</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === "wallpaper"}
             className={`segmented-btn ${tab === "wallpaper" ? "active" : ""}`}
             onClick={() => setTab("wallpaper")}
@@ -307,8 +320,17 @@ const MainControlApp: React.FC = () => {
           <InspectorTab
             display={selectedDisplay}
             onDisplaysUpdated={setDisplays}
+            onDdcUpdated={(displayId: string, ddc: DdcExtras) =>
+              setDisplays((prev) =>
+                prev.map((d) => (d.id === displayId ? { ...d, ddc } : d))
+              )
+            }
             onNotify={notify}
           />
+        )}
+
+        {tab === "panelosd" && platform && (
+          <PanelOsdTab onNotify={notify} platformOs={platform.os} />
         )}
 
         {tab === "wallpaper" && config && (

@@ -3,7 +3,8 @@ use crate::edid::{
     SRGB_PRIMARIES,
 };
 use crate::models::{
-    compute_aspect_ratio, AudioCapability, ColorGamutInfo, DisplayInfo, DisplayModeOption, Rect,
+    compute_aspect_ratio, AudioCapability, ColorGamutInfo, DdcExtras, DisplayInfo,
+    DisplayModeOption, Rect,
 };
 use crate::platform::macos::{audio, brightness, touch, wallpaper};
 use core_foundation::array::CFArrayGetCount;
@@ -279,6 +280,7 @@ pub fn get_displays() -> Vec<DisplayInfo> {
             brightness: brightness_cap,
             touch: touch_cap,
             current_wallpaper,
+            ddc: DdcExtras::default(),
             available_modes,
             available_scales,
             recommended_scale_percent: Some(if is_builtin { 200 } else { 100 }),

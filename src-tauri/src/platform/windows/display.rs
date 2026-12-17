@@ -2,7 +2,7 @@ use crate::edid::{parse_edid, pnp_manufacturer_name, ParsedEdid};
 use crate::models::{
     compute_aspect_ratio, AudioCapability, DisplayInfo, DisplayModeOption, Rect, TouchCapability,
 };
-use crate::platform::windows::{audio, brightness, touch, wallpaper};
+use crate::platform::windows::{audio, brightness, ddc, touch, wallpaper};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::mem::size_of;
 use windows::core::{PCWSTR, PWSTR};
@@ -244,6 +244,8 @@ pub fn get_displays() -> Vec<DisplayInfo> {
 
         // Brightness capability (DDC/CI or WMI for internal)
         let brightness_cap = brightness::query_brightness(m.hmonitor, is_builtin);
+        // Extended DDC/CI capabilities (input source, color preset, sharpness, etc.)
+        let ddc_extras = ddc::query_ddc_extras(m.hmonitor);
 
         // Match per-monitor wallpaper via device path or rect
         let current_wallpaper = wp_info
@@ -299,6 +301,7 @@ pub fn get_displays() -> Vec<DisplayInfo> {
             brightness: brightness_cap,
             touch: touch_cap,
             current_wallpaper,
+            ddc: ddc_extras,
             available_modes,
             available_scales,
             recommended_scale_percent,

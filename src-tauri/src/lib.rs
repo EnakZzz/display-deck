@@ -1,15 +1,17 @@
 pub mod barrier;
 pub mod config;
 pub mod edid;
+pub mod ehomewei;
 pub mod models;
 pub mod platform;
 pub mod screensaver;
 
 use crate::barrier::BarrierEngine;
 use crate::models::{
-    AppConfig, AppRoutingConfig, AppWindowRule, BarrierConfig, BarrierStatus, DisplayInfo,
-    MultiMonitorTaskbarAppMode, PerMonitorTaskbarVisibility, RunningAppInfo, ScrFileInfo,
-    ScreensaverGlobalConfig, TaskbarPosition, TaskbarSystemState, WallpaperFit,
+    AppConfig, AppRoutingConfig, AppWindowRule, BarrierConfig, BarrierStatus, DdcExtras,
+    DisplayInfo, EhomeweiStatus, MultiMonitorTaskbarAppMode, PerMonitorTaskbarVisibility,
+    RunningAppInfo, ScrFileInfo, ScreensaverGlobalConfig, TaskbarPosition, TaskbarSystemState,
+    WallpaperFit,
 };
 use crate::screensaver::{list_folder_images, ScreensaverManager, ScreensaverPayload};
 use parking_lot::RwLock;
@@ -494,6 +496,36 @@ fn apply_app_rule_now(
     platform::apply_app_rule_now(&displays, &rule)
 }
 
+#[tauri::command]
+fn set_ddc_vcp(
+    state: State<'_, Arc<AppState>>,
+    display_id: String,
+    code: u8,
+    value: u32,
+) -> Result<DdcExtras, String> {
+    let extras = platform::set_ddc_vcp(&display_id, code, value)?;
+    let mut cache = state.displays_cache.write();
+    if let Some(d) = cache.iter_mut().find(|d| d.id == display_id) {
+        d.ddc = extras.clone();
+    }
+    Ok(extras)
+}
+
+#[tauri::command]
+fn get_ehomewei_status() -> EhomeweiStatus {
+    ehomewei::query_status()
+}
+
+#[tauri::command]
+fn set_ehomewei_item(
+    page: u8,
+    item: u8,
+    value: u8,
+    confirmed: Option<bool>,
+) -> Result<EhomeweiStatus, String> {
+    ehomewei::set_item(page, item, value, confirmed.unwrap_or(false))
+}
+
 fn sync_global_shortcuts(app: &AppHandle, state: &Arc<AppState>) {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
@@ -787,6 +819,9 @@ pub fn run() {
             list_running_apps,
             update_app_routing_config,
             apply_app_rule_now,
+            set_ddc_vcp,
+            get_ehomewei_status,
+            set_ehomewei_item,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DisplayDeck");
@@ -813,7 +848,59 @@ mod live_tests {
         println!("SCR_COUNT={}", scrs.len());
         let tb = platform::get_taskbar_state(&displays);
         println!("TASKBAR_STATE={}", serde_json::to_string_pretty(&tb).unwrap());
+        let ehw = ehomewei::query_status();
+        println!("EHOMEWEI_STATUS={}", serde_json::to_string_pretty(&ehw).unwrap());
         assert!(!displays.is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_ehw_roundtrip() {
+        let before = ehomewei::query_status();
+        assert!(before.connected, "EHOMEWEI private HID not connected");
+        let s0 = before.state.expect("no state");
+        let original = s0.dcr;
+        let toggled = if original == 0 { 1 } else { 0 };
+        println!("DCR before={} -> {}", original, toggled);
+        let after = ehomewei::set_item(
+            ehomewei::PAGE_MAIN,
+            ehomewei::ITEM_DCR,
+            toggled,
+            false,
+        )
+        .expect("set DCR failed");
+        assert_eq!(after.state.unwrap().dcr, toggled);
+        println!("DCR toggled OK");
+        let restored = ehomewei::set_item(
+            ehomewei::PAGE_MAIN,
+            ehomewei::ITEM_DCR,
+            original,
+            false,
+        )
+        .expect("restore DCR failed");
+        assert_eq!(restored.state.unwrap().dcr, original);
+        println!("DCR restored OK");
+    }
+
+    #[test]
+    #[ignore]
+    fn live_ddc_write_same_value() {
+        let displays = platform::get_displays();
+        for d in &displays {
+            if !d.ddc.available {
+                continue;
+            }
+            if let Some(cur) = d.ddc.color_temp_current {
+                println!("DDC 0x14 write same value {} on {}", cur, d.name);
+                let res = platform::set_ddc_vcp(&d.id, 0x14, cur).expect("DDC write failed");
+                println!("  colorTempCurrent={:?}", res.color_temp_current);
+            }
+            if let Some(cur) = d.ddc.sharpness_current {
+                println!("DDC 0x87 write same value {} on {}", cur, d.name);
+                let res = platform::set_ddc_vcp(&d.id, 0x87, cur).expect("DDC write failed");
+                println!("  sharpnessCurrent={:?}", res.sharpness_current);
+            }
+        }
     }
 }
 

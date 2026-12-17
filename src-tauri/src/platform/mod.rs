@@ -1,6 +1,6 @@
 use crate::barrier::BarrierEngine;
 use crate::models::{
-    AppRoutingConfig, AppWindowRule, DisplayInfo, MultiMonitorTaskbarAppMode,
+    AppRoutingConfig, AppWindowRule, DdcExtras, DisplayInfo, MultiMonitorTaskbarAppMode,
     PerMonitorTaskbarConfig, Rect, RunningAppInfo, ScrFileInfo, TaskbarPosition,
     TaskbarSystemState, WallpaperFit,
 };
@@ -424,5 +424,17 @@ pub fn apply_app_rule_now(displays: &[DisplayInfo], rule: &AppWindowRule) -> Res
     {
         let _ = (displays, rule);
         Err("Unsupported platform".into())
+    }
+}
+
+pub fn set_ddc_vcp(display_id: &str, code: u8, value: u32) -> Result<DdcExtras, String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::ddc::set_ddc_vcp(display_id, code, value)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (display_id, code, value);
+        Err("扩展 DDC/CI 控制目前仅支持 Windows".into())
     }
 }
