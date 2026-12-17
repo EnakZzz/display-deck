@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for DisplayDeck main and screensaver windows",
-  "windows": ["main", "screensaver-*"],
+  "windows": ["main", "screensaver-*", "arc-dock"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

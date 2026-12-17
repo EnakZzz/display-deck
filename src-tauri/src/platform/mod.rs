@@ -1,8 +1,8 @@
 use crate::barrier::BarrierEngine;
 use crate::models::{
-    AppRoutingConfig, AppWindowRule, DdcExtras, DisplayInfo, HostHardwareInfo,
+    AppRoutingConfig, AppWindowRule, DdcExtras, DisplayInfo, DockAppItem, HostHardwareInfo,
     MultiMonitorTaskbarAppMode, PerMonitorTaskbarConfig, Rect, RunningAppInfo, ScrFileInfo,
-    TaskbarPosition, TaskbarSystemState, WallpaperFit,
+    SplitZone, TaskbarPosition, TaskbarSystemState, WallpaperFit,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -467,5 +467,57 @@ pub fn get_host_hardware_info() -> HostHardwareInfo {
             },
             ..Default::default()
         }
+    }
+}
+
+pub fn list_dock_apps(target_display: &DisplayInfo) -> Vec<DockAppItem> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::dock::list_dock_apps(target_display)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = target_display;
+        Vec::new()
+    }
+}
+
+pub fn activate_window(hwnd: isize) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::dock::activate_window(hwnd)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = hwnd;
+        Err("当前平台暂不支持窗口激活".into())
+    }
+}
+
+pub fn snap_window_to_zone(
+    hwnd: isize,
+    target_display: &DisplayInfo,
+    zone: SplitZone,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::dock::snap_window_to_zone(hwnd, target_display, zone)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (hwnd, target_display, zone);
+        Err("当前平台暂不支持拖动分屏".into())
+    }
+}
+
+pub fn minimize_display_windows(target_display: &DisplayInfo) -> u32 {
+    #[cfg(target_os = "windows")]
+    {
+        windows::dock::minimize_display_windows(target_display)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = target_display;
+        0
     }
 }

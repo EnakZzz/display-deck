@@ -8,7 +8,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetCursorPos, GetMessageW, SetCursorPos, SetWindowsHookExW,
-    TranslateMessage, UnhookWindowsHookEx, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_MOUSEMOVE,
+    TranslateMessage, UnhookWindowsHookEx, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE,
 };
 
 const LLMHF_INJECTED: u32 = 0x00000001;
@@ -75,17 +76,29 @@ unsafe fn is_unlock_modifier_held(modifier: UnlockModifier) -> bool {
 }
 
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && wparam.0 as u32 == WM_MOUSEMOVE {
+    if code >= 0 {
+        let msg = wparam.0 as u32;
         let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-        // Never intercept our own synthetic clamp or warp events
-        if (info.flags & LLMHF_INJECTED) == 0 {
-            if let Some(engine) = BARRIER_ENGINE.get() {
-                let unlock_held = is_unlock_modifier_held(engine.unlock_modifier());
-                match engine.evaluate_move(info.pt.x, info.pt.y, unlock_held) {
-                    MoveDecision::Allow => {}
-                    MoveDecision::Clamp(cx, cy) => {
-                        let _ = SetCursorPos(cx, cy);
-                        return LRESULT(1);
+
+        // Edge swipe gesture recognizer (accepts both real mouse drag & touch-synthesized pointer moves)
+        match msg {
+            WM_LBUTTONDOWN => crate::gesture::on_pointer_down(info.pt.x, info.pt.y),
+            WM_MOUSEMOVE => crate::gesture::on_pointer_move(info.pt.x, info.pt.y),
+            WM_LBUTTONUP => crate::gesture::on_pointer_up(),
+            _ => {}
+        }
+
+        if msg == WM_MOUSEMOVE {
+            // Never intercept our own synthetic clamp or warp events
+            if (info.flags & LLMHF_INJECTED) == 0 {
+                if let Some(engine) = BARRIER_ENGINE.get() {
+                    let unlock_held = is_unlock_modifier_held(engine.unlock_modifier());
+                    match engine.evaluate_move(info.pt.x, info.pt.y, unlock_held) {
+                        MoveDecision::Allow => {}
+                        MoveDecision::Clamp(cx, cy) => {
+                            let _ = SetCursorPos(cx, cy);
+                            return LRESULT(1);
+                        }
                     }
                 }
             }

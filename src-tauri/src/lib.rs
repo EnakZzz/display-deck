@@ -2,6 +2,7 @@ pub mod barrier;
 pub mod config;
 pub mod edid;
 pub mod ehomewei;
+pub mod gesture;
 pub mod models;
 pub mod platform;
 pub mod screensaver;
@@ -9,9 +10,9 @@ pub mod screensaver;
 use crate::barrier::BarrierEngine;
 use crate::models::{
     AppConfig, AppRoutingConfig, AppWindowRule, BarrierConfig, BarrierStatus, DdcExtras,
-    DisplayInfo, EhomeweiStatus, HostHardwareInfo, MultiMonitorTaskbarAppMode,
-    PerMonitorTaskbarVisibility, RunningAppInfo, ScrFileInfo, ScreensaverGlobalConfig,
-    TaskbarPosition, TaskbarSystemState, WallpaperFit,
+    DisplayInfo, DockAppItem, EhomeweiStatus, GestureConfig, HostHardwareInfo,
+    MultiMonitorTaskbarAppMode, PerMonitorTaskbarVisibility, RunningAppInfo, ScrFileInfo,
+    ScreensaverGlobalConfig, SplitZone, TaskbarPosition, TaskbarSystemState, WallpaperFit,
 };
 use crate::screensaver::{list_folder_images, ScreensaverManager, ScreensaverPayload};
 use parking_lot::RwLock;
@@ -120,7 +121,80 @@ fn refresh_displays_internal(state: &Arc<AppState>) -> Vec<DisplayInfo> {
     let rects = displays.iter().map(|d| (d.id.clone(), d.bounds)).collect();
     state.barrier.update_monitors(rects);
     *state.displays_cache.write() = displays.clone();
+    sync_gesture_target(state, &displays);
     displays
+}
+
+fn resolve_gesture_target_display(
+    state: &Arc<AppState>,
+    displays: &[DisplayInfo],
+) -> Option<DisplayInfo> {
+    let gcfg = state.config.read().gesture.clone();
+    if let Some(ref tid) = gcfg.target_display_id {
+        if let Some(d) = displays.iter().find(|d| &d.id == tid) {
+            return Some(d.clone());
+        }
+    }
+    // Default to first touch-capable display (e.g. portable touchscreen #3), else last non-primary display
+    displays
+        .iter()
+        .find(|d| d.touch.supported)
+        .or_else(|| displays.iter().rev().find(|d| !d.is_primary))
+        .or_else(|| displays.first())
+        .cloned()
+}
+
+fn sync_gesture_target(state: &Arc<AppState>, displays: &[DisplayInfo]) {
+    let gcfg = state.config.read().gesture.clone();
+    let rect = resolve_gesture_target_display(state, displays).map(|d| d.bounds);
+    gesture::update_state(gcfg, rect);
+}
+
+fn open_arc_dock_overlay(app: &AppHandle, state: &Arc<AppState>) -> Result<(), String> {
+    let displays = state.displays_cache.read().clone();
+    let target = resolve_gesture_target_display(state, &displays)
+        .ok_or_else(|| "未找到目标显示器".to_string())?;
+    let bounds = target.work_area;
+
+    if let Some(win) = app.get_webview_window("arc-dock") {
+        let _ = win.show();
+        let _ = platform::position_webview_on_rect(&win, bounds);
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+        let _ = app.emit("arc-dock-opened", &target.id);
+        return Ok(());
+    }
+
+    let url = format!("index.html?dock=1");
+    let win = tauri::WebviewWindowBuilder::new(app, "arc-dock", tauri::WebviewUrl::App(url.into()))
+        .title("DisplayDeck Arc Dock")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible(false)
+        .build()
+        .map_err(|e| format!("创建弧形 Dock 窗口失败: {}", e))?;
+
+    let _ = win.show();
+    let _ = platform::position_webview_on_rect(&win, bounds);
+    let _ = win.set_always_on_top(true);
+    let _ = win.set_focus();
+    let win_c = win.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(90));
+        let _ = platform::position_webview_on_rect(&win_c, bounds);
+    });
+    let _ = app.emit("arc-dock-opened", &target.id);
+    Ok(())
+}
+
+fn close_arc_dock_overlay(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("arc-dock") {
+        let _ = win.hide();
+    }
 }
 
 #[tauri::command]
@@ -628,6 +702,76 @@ async fn get_host_hardware_info() -> Result<HostHardwareInfo, String> {
 }
 
 #[tauri::command]
+fn update_gesture_config(
+    state: State<'_, Arc<AppState>>,
+    gesture_config: GestureConfig,
+) -> Result<(), String> {
+    {
+        let mut cfg = state.config.write();
+        cfg.gesture = gesture_config;
+        config::save_config(&cfg)?;
+    }
+    let displays = state.displays_cache.read().clone();
+    sync_gesture_target(state.inner(), &displays);
+    Ok(())
+}
+
+#[tauri::command]
+async fn show_arc_dock(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    open_arc_dock_overlay(&app, state.inner())
+}
+
+#[tauri::command]
+async fn hide_arc_dock(app: AppHandle) -> Result<(), String> {
+    close_arc_dock_overlay(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_dock_apps(state: State<'_, Arc<AppState>>) -> Result<Vec<DockAppItem>, String> {
+    let displays = state.displays_cache.read().clone();
+    let target = resolve_gesture_target_display(state.inner(), &displays)
+        .ok_or_else(|| "未找到目标显示器".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || platform::list_dock_apps(&target))
+        .await
+        .map_err(|e| format!("读取运行中应用失败: {}", e))
+}
+
+#[tauri::command]
+async fn activate_dock_app(app: AppHandle, hwnd: isize) -> Result<(), String> {
+    close_arc_dock_overlay(&app);
+    tauri::async_runtime::spawn_blocking(move || platform::activate_window(hwnd))
+        .await
+        .map_err(|e| format!("激活窗口失败: {}", e))?
+}
+
+#[tauri::command]
+async fn snap_dock_app(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    hwnd: isize,
+    zone: SplitZone,
+) -> Result<(), String> {
+    close_arc_dock_overlay(&app);
+    let displays = state.displays_cache.read().clone();
+    let target = resolve_gesture_target_display(state.inner(), &displays)
+        .ok_or_else(|| "未找到目标显示器".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || platform::snap_window_to_zone(hwnd, &target, zone))
+        .await
+        .map_err(|e| format!("窗口分屏失败: {}", e))?
+}
+
+#[tauri::command]
+async fn minimize_gesture_display(state: State<'_, Arc<AppState>>) -> Result<u32, String> {
+    let displays = state.displays_cache.read().clone();
+    let target = resolve_gesture_target_display(state.inner(), &displays)
+        .ok_or_else(|| "未找到目标显示器".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || platform::minimize_display_windows(&target))
+        .await
+        .map_err(|e| format!("最小化目标屏窗口失败: {}", e))
+}
+
+#[tauri::command]
 async fn get_ehomewei_status() -> Result<EhomeweiStatus, String> {
     tauri::async_runtime::spawn_blocking(ehomewei::query_status)
         .await
@@ -865,6 +1009,60 @@ pub fn run() {
             sync_global_shortcuts(app.handle(), &state);
             spawn_background_watchers(app.handle().clone(), state.clone());
 
+            // Edge swipe gesture dispatcher thread (never blocks WH_MOUSE_LL)
+            let (gtx, grx) = std::sync::mpsc::channel::<gesture::EdgeGesture>();
+            gesture::set_sender(gtx);
+            {
+                let app_g = app.handle().clone();
+                let st_g = state.clone();
+                std::thread::Builder::new()
+                    .name("displaydeck-gesture-dispatch".into())
+                    .spawn(move || {
+                        while let Ok(ev) = grx.recv() {
+                            let displays = st_g.displays_cache.read().clone();
+                            let Some(target) = resolve_gesture_target_display(&st_g, &displays) else {
+                                continue;
+                            };
+                            match ev {
+                                gesture::EdgeGesture::LeftSwipeIn => {
+                                    let app_h = app_g.clone();
+                                    let st_c = st_g.clone();
+                                    tauri::async_runtime::spawn(async move {
+                                        let _ = open_arc_dock_overlay(&app_h, &st_c);
+                                    });
+                                }
+                                gesture::EdgeGesture::BottomSwipeUp => {
+                                    close_arc_dock_overlay(&app_g);
+                                    let _ = platform::minimize_display_windows(&target);
+                                }
+                                gesture::EdgeGesture::TopSwipeDown => {
+                                    close_arc_dock_overlay(&app_g);
+                                    let app_h = app_g.clone();
+                                    let st_c = st_g.clone();
+                                    tauri::async_runtime::spawn(async move {
+                                        let mut dcfg = st_c
+                                            .config
+                                            .read()
+                                            .screensaver
+                                            .per_display
+                                            .get(&target.id)
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        // If user hasn't picked a screensaver mode yet, default to clock so swipe-down always works
+                                        if dcfg.mode == crate::models::ScreensaverMode::Off {
+                                            dcfg.mode = crate::models::ScreensaverMode::Clock;
+                                        }
+                                        let _ = st_c
+                                            .screensaver
+                                            .start_for_display(&app_h, &target, &dcfg, false);
+                                    });
+                                }
+                            }
+                        }
+                    })
+                    .ok();
+            }
+
             // Build System Tray (daemon)
             let show_item = MenuItem::with_id(app, "show", "打开 DisplayDeck", true, None::<&str>)?;
             let toggle_item =
@@ -992,6 +1190,13 @@ pub fn run() {
             apply_app_rule_now,
             set_ddc_vcp,
             get_host_hardware_info,
+            update_gesture_config,
+            show_arc_dock,
+            hide_arc_dock,
+            get_dock_apps,
+            activate_dock_app,
+            snap_dock_app,
+            minimize_gesture_display,
             get_ehomewei_status,
             set_ehomewei_item,
         ])

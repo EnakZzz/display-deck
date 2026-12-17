@@ -11,6 +11,7 @@ import {
   PanelBottom,
   AppWindow,
   SlidersHorizontal,
+  Hand,
 } from "lucide-react";
 import {
   api,
@@ -20,6 +21,7 @@ import {
   BarrierStatus,
   DdcExtras,
   DisplayInfo,
+  GestureConfig,
   HostHardwareInfo,
   PlatformInfo,
   ScreensaverGlobalConfig,
@@ -34,12 +36,25 @@ import { BarrierTab } from "./components/BarrierTab";
 import { TaskbarTab } from "./components/TaskbarTab";
 import { AppRoutingTab } from "./components/AppRoutingTab";
 import { PanelOsdTab } from "./components/PanelOsdTab";
+import { GestureTab } from "./components/GestureTab";
+import { ArcDockView } from "./components/ArcDockView";
 import { ScreensaverView } from "./components/ScreensaverView";
 
-type TabId = "inspector" | "panelosd" | "wallpaper" | "screensaver" | "barrier" | "taskbar" | "apps";
+type TabId =
+  | "inspector"
+  | "panelosd"
+  | "gesture"
+  | "wallpaper"
+  | "screensaver"
+  | "barrier"
+  | "taskbar"
+  | "apps";
 
 export const App: React.FC = () => {
   const params = new URLSearchParams(window.location.search);
+  if (params.get("dock") === "1") {
+    return <ArcDockView />;
+  }
   const ssDisplayId = params.get("screensaver");
   if (ssDisplayId) {
     return (
@@ -174,6 +189,15 @@ const MainControlApp: React.FC = () => {
     }
   };
 
+  const handleGestureConfigChange = async (next: GestureConfig) => {
+    setConfig((prev) => (prev ? { ...prev, gesture: next } : prev));
+    try {
+      await api.updateGestureConfig(next);
+    } catch (e) {
+      notify(`保存触控手势配置失败: ${e}`);
+    }
+  };
+
   const handleQuickToggleBarrier = async () => {
     try {
       const enabled = await api.toggleBarrier();
@@ -259,6 +283,16 @@ const MainControlApp: React.FC = () => {
           <button
             type="button"
             role="tab"
+            aria-selected={tab === "gesture"}
+            className={`segmented-btn ${tab === "gesture" ? "active" : ""}`}
+            onClick={() => setTab("gesture")}
+          >
+            <Hand size={13} />
+            <span>触控手势</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === "wallpaper"}
             className={`segmented-btn ${tab === "wallpaper" ? "active" : ""}`}
             onClick={() => setTab("wallpaper")}
@@ -340,6 +374,25 @@ const MainControlApp: React.FC = () => {
             onNotify={notify}
             onDisplaysMayHaveChanged={() => loadAll(true)}
             platformOs={platform.os}
+          />
+        )}
+
+        {tab === "gesture" && config && (
+          <GestureTab
+            displays={displays}
+            config={
+              config.gesture ?? {
+                enabled: true,
+                targetDisplayId: null,
+                leftSwipeDock: true,
+                bottomSwipeDesktop: true,
+                topSwipeScreensaver: true,
+                edgeZonePx: 36,
+                swipeDistancePx: 90,
+              }
+            }
+            onChange={handleGestureConfigChange}
+            onNotify={notify}
           />
         )}
 

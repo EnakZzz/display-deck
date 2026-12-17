@@ -543,6 +543,54 @@ pub struct RunningAppInfo {
     pub window_count: u32,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum SplitZone {
+    Left,
+    Right,
+    Top,
+    Bottom,
+    Full,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockAppItem {
+    pub hwnd: isize,
+    pub process_name: String,
+    pub title: String,
+    pub exe_path: String,
+    pub icon_data_url: Option<String>,
+    pub is_minimized: bool,
+    pub on_target_display: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GestureConfig {
+    pub enabled: bool,
+    pub target_display_id: Option<String>,
+    pub left_swipe_dock: bool,
+    pub bottom_swipe_desktop: bool,
+    pub top_swipe_screensaver: bool,
+    pub edge_zone_px: i32,
+    pub swipe_distance_px: i32,
+}
+
+impl Default for GestureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            target_display_id: None,
+            left_swipe_dock: true,
+            bottom_swipe_desktop: true,
+            top_swipe_screensaver: true,
+            edge_zone_px: 36,
+            swipe_distance_px: 90,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -553,6 +601,8 @@ pub struct AppConfig {
     pub taskbar: TaskbarAppConfig,
     #[serde(default)]
     pub app_routing: AppRoutingConfig,
+    #[serde(default)]
+    pub gesture: GestureConfig,
 }
 
 impl Default for AppConfig {
@@ -563,6 +613,7 @@ impl Default for AppConfig {
             wallpaper_fit: WallpaperFit::Fill,
             taskbar: TaskbarAppConfig::default(),
             app_routing: AppRoutingConfig::default(),
+            gesture: GestureConfig::default(),
         }
     }
 }

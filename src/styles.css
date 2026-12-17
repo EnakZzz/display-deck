@@ -910,4 +910,239 @@ details.card > summary svg {
   border-bottom: none;
 }
 
+/* Transparent Curved Arc App Dock Overlay */
+html.dock-transparent,
+body.dock-transparent,
+body.dock-transparent #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.arc-dock-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 9, 16, 0.08);
+  display: flex;
+  align-items: center;
+  animation: dockFadeIn 0.16s ease-out;
+}
+
+@keyframes dockFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.arc-dock-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 18px 16px 12px;
+  max-height: 82vh;
+  background: linear-gradient(
+    135deg,
+    rgba(17, 25, 39, 0.78) 0%,
+    rgba(12, 18, 29, 0.68) 100%
+  );
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-left: none;
+  border-radius: 0 46px 46px 0;
+  box-shadow:
+    8px 0 32px rgba(0, 0, 0, 0.45),
+    inset -1px 0 0 rgba(255, 255, 255, 0.12);
+  animation: dockSlideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes dockSlideIn {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.arc-dock-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 2px 2px;
+  scrollbar-width: none;
+}
+
+.arc-dock-list::-webkit-scrollbar {
+  display: none;
+}
+
+.arc-dock-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 12px 4px;
+}
+
+.arc-dock-item {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  transition: transform 0.14s, background 0.14s, border-color 0.14s;
+}
+
+.arc-dock-item:hover {
+  transform: scale(1.1) translateX(3px);
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.arc-dock-item:active {
+  cursor: grabbing;
+  transform: scale(0.96);
+}
+
+.arc-dock-item.minimized {
+  opacity: 0.62;
+}
+
+.arc-dock-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.arc-dock-dot {
+  position: absolute;
+  left: -6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.arc-dock-item.on-screen .arc-dock-dot {
+  height: 16px;
+  background: var(--accent);
+}
+
+.arc-dock-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.arc-dock-close:hover {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fff;
+}
+
+.arc-split-board {
+  position: fixed;
+  left: 112px;
+  right: 28px;
+  top: 28px;
+  bottom: 28px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 16px;
+  pointer-events: none;
+  animation: dockFadeIn 0.14s ease-out;
+}
+
+.arc-split-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 18px;
+  border: 2px dashed rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(12px);
+  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background 0.12s, border-color 0.12s, transform 0.12s;
+}
+
+.arc-split-zone.zone-left {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+
+.arc-split-zone.zone-top {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.arc-split-zone.zone-bottom {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.arc-split-zone.zone-right {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.arc-split-zone.zone-full {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.arc-split-zone.hot {
+  background: rgba(56, 189, 248, 0.3);
+  border-style: solid;
+  border-color: #38bdf8;
+  color: #ffffff;
+  transform: scale(1.015);
+}
+
+.arc-drag-ghost {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.7);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  color: #fff;
+  max-width: 220px;
+}
+
+.arc-drag-ghost-title {
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 

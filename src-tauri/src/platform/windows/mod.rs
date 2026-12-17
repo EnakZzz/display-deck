@@ -3,6 +3,7 @@ pub mod audio;
 pub mod brightness;
 pub mod ddc;
 pub mod display;
+pub mod dock;
 pub mod host_info;
 pub mod idle;
 pub mod mouse_hook;

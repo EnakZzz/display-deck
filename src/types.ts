@@ -313,12 +313,35 @@ export interface RunningAppInfo {
   windowCount: number;
 }
 
+export type SplitZone = "left" | "right" | "top" | "bottom" | "full";
+
+export interface DockAppItem {
+  hwnd: number;
+  processName: string;
+  title: string;
+  exePath: string;
+  iconDataUrl: string | null;
+  isMinimized: boolean;
+  onTargetDisplay: boolean;
+}
+
+export interface GestureConfig {
+  enabled: boolean;
+  targetDisplayId: string | null;
+  leftSwipeDock: boolean;
+  bottomSwipeDesktop: boolean;
+  topSwipeScreensaver: boolean;
+  edgeZonePx: number;
+  swipeDistancePx: number;
+}
+
 export interface AppConfig {
   barrier: BarrierConfig;
   screensaver: ScreensaverGlobalConfig;
   wallpaperFit: WallpaperFit;
   taskbar: TaskbarAppConfig;
   appRouting: AppRoutingConfig;
+  gesture: GestureConfig;
 }
 
 export interface ScrFileInfo {
@@ -436,6 +459,15 @@ export const api = {
   setDdcVcp: (displayId: string, code: number, value: number) =>
     invoke<DdcExtras>("set_ddc_vcp", { displayId, code, value }),
   getHostHardwareInfo: () => invoke<HostHardwareInfo>("get_host_hardware_info"),
+  updateGestureConfig: (gestureConfig: GestureConfig) =>
+    invoke<void>("update_gesture_config", { gestureConfig }),
+  showArcDock: () => invoke<void>("show_arc_dock"),
+  hideArcDock: () => invoke<void>("hide_arc_dock"),
+  getDockApps: () => invoke<DockAppItem[]>("get_dock_apps"),
+  activateDockApp: (hwnd: number) => invoke<void>("activate_dock_app", { hwnd }),
+  snapDockApp: (hwnd: number, zone: SplitZone) =>
+    invoke<void>("snap_dock_app", { hwnd, zone }),
+  minimizeGestureDisplay: () => invoke<number>("minimize_gesture_display"),
   getEhomeweiStatus: () => invoke<EhomeweiStatus>("get_ehomewei_status"),
   setEhomeweiItem: (
     page: number,

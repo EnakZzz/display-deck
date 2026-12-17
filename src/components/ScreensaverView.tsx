@@ -200,11 +200,17 @@ export const ScreensaverView: React.FC<ScreensaverViewProps> = ({
       ? payload.slideshowImages[slideIdx % payload.slideshowImages.length]
       : null;
 
+  const handleTapDismiss = () => {
+    // 防止从上边缘下拉触发屏保刚抬手瞬间误关
+    if (Date.now() - mountedAt.current < 450) return;
+    dismiss();
+  };
+
   return (
     <div
       className={`ss-root ${showCursor ? "show-cursor" : ""}`}
       onMouseMove={handleMouseMove}
-      onDoubleClick={dismiss}
+      onClick={handleTapDismiss}
     >
       {mode === "clock" && (
         <div
