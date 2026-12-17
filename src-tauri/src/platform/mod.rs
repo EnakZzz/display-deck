@@ -521,3 +521,26 @@ pub fn minimize_display_windows(target_display: &DisplayInfo) -> u32 {
         0
     }
 }
+
+pub fn is_system_edge_swipe_disabled() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows::dock::is_system_edge_swipe_disabled()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+pub fn set_system_edge_swipe_disabled(disable: bool) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::dock::set_system_edge_swipe_disabled(disable)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = disable;
+        Err("仅支持 Windows".into())
+    }
+}

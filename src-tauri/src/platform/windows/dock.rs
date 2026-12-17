@@ -15,6 +15,9 @@ use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE,
+};
 use windows::Win32::UI::Shell::ExtractIconExW;
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetClassNameW, GetIconInfo, GetWindow, GetWindowLongW,
@@ -375,4 +378,72 @@ unsafe fn hicon_to_png_data_url(hicon: HICON) -> Option<String> {
         let _ = DeleteObject(mask_bmp);
     }
     result
+}
+
+/// Check if Windows system EdgeUI touch swipe (left-edge Widgets) is disabled via HKLM policy.
+pub fn is_system_edge_swipe_disabled() -> bool {
+    let subkey: Vec<u16> = r"SOFTWARE\Policies\Microsoft\Windows\EdgeUI"
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let val_name: Vec<u16> = "AllowEdgeSwipe".encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+        .0 != 0
+        {
+            return false;
+        }
+        let mut val: u32 = 1;
+        let mut size = size_of::<u32>() as u32;
+        let mut rtype = REG_VALUE_TYPE::default();
+        let rc = RegQueryValueExW(
+            hkey,
+            PCWSTR(val_name.as_ptr()),
+            None,
+            Some(&mut rtype),
+            Some(&mut val as *mut u32 as *mut u8),
+            Some(&mut size),
+        );
+        let _ = RegCloseKey(hkey);
+        rc.0 == 0 && val == 0
+    }
+}
+
+/// Toggle Windows system EdgeUI swipe & Widgets via an elevated (UAC) one-shot PowerShell call.
+pub fn set_system_edge_swipe_disabled(disable: bool) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let inner_cmd = if disable {
+        "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Force | Out-Null; \
+         Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Name 'AllowEdgeSwipe' -Type DWord -Value 0; \
+         New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Force | Out-Null; \
+         Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Name 'AllowNewsAndInterests' -Type DWord -Value 0"
+    } else {
+        "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Name 'AllowEdgeSwipe' -ErrorAction SilentlyContinue; \
+         Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Name 'AllowNewsAndInterests' -ErrorAction SilentlyContinue"
+    };
+
+    let wrapper = format!(
+        "$p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList @('-NoProfile','-NonInteractive','-Command',\"{}\"); exit $p.ExitCode",
+        inner_cmd.replace('"', "`\"")
+    );
+
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &wrapper])
+        .creation_flags(0x08000000)
+        .output()
+        .map_err(|e| format!("拉起管理员权限失败: {}", e))?;
+
+    if !out.status.success() {
+        return Err("需要管理员授权（UAC）才能修改系统边缘滑动策略，操作已取消或失败".into());
+    }
+    Ok(is_system_edge_swipe_disabled())
 }

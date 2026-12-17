@@ -772,6 +772,18 @@ async fn minimize_gesture_display(state: State<'_, Arc<AppState>>) -> Result<u32
 }
 
 #[tauri::command]
+fn get_system_edge_swipe_disabled() -> bool {
+    platform::is_system_edge_swipe_disabled()
+}
+
+#[tauri::command]
+async fn set_system_edge_swipe_disabled(disable: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || platform::set_system_edge_swipe_disabled(disable))
+        .await
+        .map_err(|e| format!("修改系统边缘滑动策略异常: {}", e))?
+}
+
+#[tauri::command]
 async fn get_ehomewei_status() -> Result<EhomeweiStatus, String> {
     tauri::async_runtime::spawn_blocking(ehomewei::query_status)
         .await
@@ -1197,6 +1209,8 @@ pub fn run() {
             activate_dock_app,
             snap_dock_app,
             minimize_gesture_display,
+            get_system_edge_swipe_disabled,
+            set_system_edge_swipe_disabled,
             get_ehomewei_status,
             set_ehomewei_item,
         ])

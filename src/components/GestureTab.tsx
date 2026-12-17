@@ -1,5 +1,5 @@
-import React from "react";
-import { Hand, PanelLeft, ArrowUp, ArrowDown, Play, Minimize2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Hand, PanelLeft, ArrowUp, ArrowDown, Play, Minimize2, ShieldAlert, RefreshCw } from "lucide-react";
 import { api, DisplayInfo, GestureConfig } from "../types";
 
 interface GestureTabProps {
@@ -15,6 +15,43 @@ export const GestureTab: React.FC<GestureTabProps> = ({
   onChange,
   onNotify,
 }) => {
+  const [sysSwipeDisabled, setSysSwipeDisabled] = useState<boolean>(false);
+  const [togglingSysSwipe, setTogglingSysSwipe] = useState(false);
+  const [needsRestartShell, setNeedsRestartShell] = useState(false);
+
+  useEffect(() => {
+    api.getSystemEdgeSwipeDisabled().then(setSysSwipeDisabled).catch(() => {});
+  }, []);
+
+  const handleToggleSysEdgeSwipe = async () => {
+    if (togglingSysSwipe) return;
+    const nextDisable = !sysSwipeDisabled;
+    setTogglingSysSwipe(true);
+    try {
+      const actual = await api.setSystemEdgeSwipeDisabled(nextDisable);
+      setSysSwipeDisabled(actual);
+      setNeedsRestartShell(true);
+      onNotify(
+        actual
+          ? "已禁用 Windows 左滑小组件，请点「重启资源管理器」生效"
+          : "已恢复 Windows 系统边缘滑动，请点「重启资源管理器」生效"
+      );
+    } catch (e) {
+      onNotify(`${e}`);
+    } finally {
+      setTogglingSysSwipe(false);
+    }
+  };
+
+  const handleRestartExplorer = async () => {
+    try {
+      await api.restartTaskbarShell();
+      setNeedsRestartShell(false);
+      onNotify("资源管理器已重启，边缘滑动设置已生效");
+    } catch (e) {
+      onNotify(`重启失败: ${e}`);
+    }
+  };
   const effectiveTargetId =
     config.targetDisplayId && displays.some((d) => d.id === config.targetDisplayId)
       ? config.targetDisplayId
@@ -60,6 +97,42 @@ export const GestureTab: React.FC<GestureTabProps> = ({
             <button type="button" className="btn btn-sm" onClick={handleTestMinimize}>
               <Minimize2 size={12} />
               <span>最小化该屏窗口</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="row-between wrap">
+          <div className="row wrap" style={{ gap: 8 }}>
+            <ShieldAlert size={15} />
+            <span style={{ fontSize: 13, fontWeight: 600 }}>Windows 系统左滑小组件冲突</span>
+            <span className={`badge ${sysSwipeDisabled ? "badge-ok" : "badge-warn"}`}>
+              {sysSwipeDisabled ? "已关闭系统左滑小组件" : "系统默认会拉出小组件"}
+            </span>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            {needsRestartShell && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={handleRestartExplorer}
+              >
+                <RefreshCw size={12} />
+                <span>重启资源管理器生效</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm ${sysSwipeDisabled ? "" : "btn-primary"}`}
+              disabled={togglingSysSwipe}
+              onClick={handleToggleSysEdgeSwipe}
+            >
+              {togglingSysSwipe
+                ? "等待授权..."
+                : sysSwipeDisabled
+                  ? "恢复系统默认"
+                  : "一键关闭系统小组件滑动"}
             </button>
           </div>
         </div>

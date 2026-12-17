@@ -468,6 +468,9 @@ export const api = {
   snapDockApp: (hwnd: number, zone: SplitZone) =>
     invoke<void>("snap_dock_app", { hwnd, zone }),
   minimizeGestureDisplay: () => invoke<number>("minimize_gesture_display"),
+  getSystemEdgeSwipeDisabled: () => invoke<boolean>("get_system_edge_swipe_disabled"),
+  setSystemEdgeSwipeDisabled: (disable: boolean) =>
+    invoke<boolean>("set_system_edge_swipe_disabled", { disable }),
   getEhomeweiStatus: () => invoke<EhomeweiStatus>("get_ehomewei_status"),
   setEhomeweiItem: (
     page: number,
