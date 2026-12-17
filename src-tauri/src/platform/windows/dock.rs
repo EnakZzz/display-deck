@@ -16,7 +16,8 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE,
+    RegCloseKey, RegCreateKeyW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_VALUE_TYPE,
 };
 use windows::Win32::UI::Shell::ExtractIconExW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -416,24 +417,109 @@ pub fn is_system_edge_swipe_disabled() -> bool {
     }
 }
 
-/// Toggle Windows system EdgeUI swipe & Widgets via an elevated (UAC) one-shot PowerShell call.
+fn write_hklm_dword_direct(subkey: &str, name: &str, val: u32) -> Result<(), u32> {
+    let sk: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
+    let vn: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    let bytes = val.to_le_bytes();
+    unsafe {
+        let mut hkey = HKEY::default();
+        let rc = RegCreateKeyW(HKEY_LOCAL_MACHINE, PCWSTR(sk.as_ptr()), &mut hkey);
+        if rc.0 != 0 {
+            return Err(rc.0);
+        }
+        let rc2 = RegSetValueExW(hkey, PCWSTR(vn.as_ptr()), 0, REG_DWORD, Some(&bytes));
+        let _ = RegCloseKey(hkey);
+        if rc2.0 != 0 {
+            return Err(rc2.0);
+        }
+    }
+    Ok(())
+}
+
+fn delete_hklm_value_direct(subkey: &str, name: &str) -> Result<(), u32> {
+    let sk: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
+    let vn: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let mut hkey = HKEY::default();
+        let rc = RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(sk.as_ptr()),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        );
+        if rc.0 == 2 {
+            // ERROR_FILE_NOT_FOUND -> already deleted
+            return Ok(());
+        }
+        if rc.0 != 0 {
+            return Err(rc.0);
+        }
+        let rc2 = RegDeleteValueW(hkey, PCWSTR(vn.as_ptr()));
+        let _ = RegCloseKey(hkey);
+        if rc2.0 != 0 && rc2.0 != 2 {
+            return Err(rc2.0);
+        }
+    }
+    Ok(())
+}
+
+/// Toggle Windows system EdgeUI swipe & Widgets:
+/// 1) Try direct Win32 HKLM registry write first (works immediately when running as Administrator);
+/// 2) On Access Denied, run a clean temp `.ps1` script via UAC (`-Verb RunAs`).
 pub fn set_system_edge_swipe_disabled(disable: bool) -> Result<bool, String> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
-    let inner_cmd = if disable {
-        "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Force | Out-Null; \
-         Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Name 'AllowEdgeSwipe' -Type DWord -Value 0; \
-         New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Force | Out-Null; \
-         Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Name 'AllowNewsAndInterests' -Type DWord -Value 0"
+    let direct_res = if disable {
+        write_hklm_dword_direct(
+            r"SOFTWARE\Policies\Microsoft\Windows\EdgeUI",
+            "AllowEdgeSwipe",
+            0,
+        )
+        .and_then(|_| {
+            write_hklm_dword_direct(
+                r"SOFTWARE\Policies\Microsoft\Dsh",
+                "AllowNewsAndInterests",
+                0,
+            )
+        })
     } else {
-        "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Name 'AllowEdgeSwipe' -ErrorAction SilentlyContinue; \
-         Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Name 'AllowNewsAndInterests' -ErrorAction SilentlyContinue"
+        delete_hklm_value_direct(
+            r"SOFTWARE\Policies\Microsoft\Windows\EdgeUI",
+            "AllowEdgeSwipe",
+        )
+        .and_then(|_| {
+            delete_hklm_value_direct(
+                r"SOFTWARE\Policies\Microsoft\Dsh",
+                "AllowNewsAndInterests",
+            )
+        })
     };
 
+    if direct_res.is_ok() {
+        return Ok(is_system_edge_swipe_disabled());
+    }
+
+    // Fallback to UAC-elevated temp .ps1 script (avoids nested PowerShell quoting bugs)
+    let ps_body = if disable {
+        "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Force | Out-Null\r\n\
+         Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Name 'AllowEdgeSwipe' -Type DWord -Value 0\r\n\
+         New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Force | Out-Null\r\n\
+         Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Name 'AllowNewsAndInterests' -Type DWord -Value 0\r\n"
+    } else {
+        "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI' -Name 'AllowEdgeSwipe' -ErrorAction SilentlyContinue\r\n\
+         Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' -Name 'AllowNewsAndInterests' -ErrorAction SilentlyContinue\r\n"
+    };
+
+    let script_path = std::env::temp_dir().join("displaydeck_edge_swipe.ps1");
+    std::fs::write(&script_path, ps_body)
+        .map_err(|e| format!("写入临时脚本失败: {}", e))?;
+    let script_str = script_path.to_string_lossy().replace('\'', "''");
+
     let wrapper = format!(
-        "$p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList @('-NoProfile','-NonInteractive','-Command',\"{}\"); exit $p.ExitCode",
-        inner_cmd.replace('"', "`\"")
+        "$p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','{}'); exit $p.ExitCode",
+        script_str
     );
 
     let out = Command::new("powershell")
@@ -442,8 +528,15 @@ pub fn set_system_edge_swipe_disabled(disable: bool) -> Result<bool, String> {
         .output()
         .map_err(|e| format!("拉起管理员权限失败: {}", e))?;
 
+    let _ = std::fs::remove_file(&script_path);
+
     if !out.status.success() {
-        return Err("需要管理员授权（UAC）才能修改系统边缘滑动策略，操作已取消或失败".into());
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "需要管理员授权（UAC）才能修改系统边缘滑动策略，操作已取消或失败".into()
+        } else {
+            format!("修改系统边缘滑动策略失败: {}", err)
+        });
     }
     Ok(is_system_edge_swipe_disabled())
 }
