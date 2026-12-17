@@ -22,14 +22,6 @@ interface DragState {
   dragging: boolean;
 }
 
-const ZONES: { zone: SplitZone; label: string; icon: React.ReactNode; areaClass: string }[] = [
-  { zone: "left", label: "左半屏", icon: <PanelLeft size={20} />, areaClass: "zone-left" },
-  { zone: "right", label: "右半屏", icon: <PanelRight size={20} />, areaClass: "zone-right" },
-  { zone: "top", label: "上半屏", icon: <PanelTop size={18} />, areaClass: "zone-top" },
-  { zone: "bottom", label: "下半屏", icon: <PanelBottom size={18} />, areaClass: "zone-bottom" },
-  { zone: "full", label: "全屏", icon: <Maximize2 size={18} />, areaClass: "zone-full" },
-];
-
 const MAX_VISIBLE_ON_ARC = 7;
 
 export const ArcDockView: React.FC = () => {
@@ -38,6 +30,8 @@ export const ArcDockView: React.FC = () => {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hoverZone, setHoverZone] = useState<SplitZone | null>(null);
   const [hoveredApp, setHoveredApp] = useState<DockAppItem | null>(null);
+  const [viewportH, setViewportH] = useState<number>(() => window.innerHeight || 1080);
+
   const zoneRefs = useRef<Record<SplitZone, HTMLDivElement | null>>({
     left: null,
     right: null,
@@ -47,10 +41,13 @@ export const ArcDockView: React.FC = () => {
   });
 
   const loadApps = useCallback(() => {
-    api.getDockApps().then((list) => {
-      setApps(list);
-      setPageOffset(0);
-    }).catch(() => {});
+    api
+      .getDockApps()
+      .then((list) => {
+        setApps(list);
+        setPageOffset(0);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -58,8 +55,12 @@ export const ArcDockView: React.FC = () => {
     document.body.classList.add("dock-transparent");
     loadApps();
 
+    const onResize = () => setViewportH(window.innerHeight || 1080);
+    window.addEventListener("resize", onResize);
+
     let unlisten: (() => void) | undefined;
     listen("arc-dock-opened", () => {
+      setViewportH(window.innerHeight || 1080);
       setDrag(null);
       setHoverZone(null);
       setHoveredApp(null);
@@ -75,18 +76,20 @@ export const ArcDockView: React.FC = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKey);
       unlisten?.();
     };
   }, [loadApps]);
 
   const hitTestZone = (clientX: number, clientY: number): SplitZone | null => {
-    for (const z of ZONES) {
-      const el = zoneRefs.current[z.zone];
+    const zoneList: SplitZone[] = ["left", "right", "top", "bottom", "full"];
+    for (const z of zoneList) {
+      const el = zoneRefs.current[z];
       if (!el) continue;
       const r = el.getBoundingClientRect();
       if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-        return z.zone;
+        return z;
       }
     }
     return null;
@@ -97,7 +100,7 @@ export const ArcDockView: React.FC = () => {
 
     const onMove = (e: PointerEvent) => {
       const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
-      const isDragging = drag.dragging || dist > 14;
+      const isDragging = drag.dragging || dist > 18;
       setDrag((cur) =>
         cur
           ? { ...cur, curX: e.clientX, curY: e.clientY, dragging: isDragging }
@@ -110,7 +113,7 @@ export const ArcDockView: React.FC = () => {
 
     const onUp = (e: PointerEvent) => {
       const wasDragging =
-        drag.dragging || Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 14;
+        drag.dragging || Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 18;
       const targetApp = drag.app;
       setDrag(null);
       setHoverZone(null);
@@ -135,13 +138,30 @@ export const ArcDockView: React.FC = () => {
     };
   }, [drag]);
 
-  // Curved semi-circular geometry anchored at left-center (0, 260) inside a 290x520 stage
-  const stageH = 520;
-  const centerY = stageH / 2; // 260
-  const centerX = -18; // Slightly tucked into left bezel for a sleek crescent arc
-  const iconRadius = 188;
-  const outerR = 232;
-  const innerR = 142;
+  // Responsive viewport-scaled crescent geometry (scales crisply from 1080p up to 4K@100%)
+  const stageH = Math.max(620, Math.min(Math.round(viewportH * 0.8), 1920));
+  const scale = stageH / 760;
+  const centerY = stageH / 2;
+  const outerR = Math.round(stageH * 0.44);
+  const iconRadius = Math.round(stageH * 0.355);
+  const innerR = Math.round(stageH * 0.265);
+  const centerX = -Math.round(outerR * 0.14);
+  const stageW = Math.round(centerX + outerR + 40 * scale);
+
+  const itemSize = Math.max(58, Math.min(Math.round(stageH * 0.092), 132));
+  const iconImgSize = Math.round(itemSize * 0.58);
+  const hubW = Math.round(46 * scale);
+  const hubH = Math.round(96 * scale);
+  const splitIconSize = Math.max(22, Math.round(28 * scale));
+  const splitFontSize = Math.max(15, Math.round(18 * scale));
+
+  const zones: { zone: SplitZone; label: string; icon: React.ReactNode; areaClass: string }[] = [
+    { zone: "left", label: "左半屏", icon: <PanelLeft size={splitIconSize} />, areaClass: "zone-left" },
+    { zone: "right", label: "右半屏", icon: <PanelRight size={splitIconSize} />, areaClass: "zone-right" },
+    { zone: "top", label: "上半屏", icon: <PanelTop size={splitIconSize} />, areaClass: "zone-top" },
+    { zone: "bottom", label: "下半屏", icon: <PanelBottom size={splitIconSize} />, areaClass: "zone-bottom" },
+    { zone: "full", label: "全屏", icon: <Maximize2 size={splitIconSize} />, areaClass: "zone-full" },
+  ];
 
   const visibleApps = apps.slice(pageOffset, pageOffset + MAX_VISIBLE_ON_ARC);
   const canScrollUp = pageOffset > 0;
@@ -156,10 +176,9 @@ export const ArcDockView: React.FC = () => {
     }
   };
 
-  // Compute SVG arc crescent path from -78° to +78°
   const degToRad = (d: number) => (d * Math.PI) / 180;
-  const startDeg = -78;
-  const endDeg = 78;
+  const startDeg = -76;
+  const endDeg = 76;
   const pt = (r: number, deg: number) => {
     const rad = degToRad(deg);
     return {
@@ -189,40 +208,40 @@ export const ArcDockView: React.FC = () => {
         }
       }}
     >
-      {/* True curved crescent / semi-circular radial App Dock */}
+      {/* Large viewport-scaled translucent crescent radial App Dock */}
       <div
         className="arc-radial-stage"
+        style={{ width: stageW, height: stageH }}
         role="toolbar"
         aria-label="弧形应用 Dock"
         onWheel={handleWheel}
       >
-        {/* Translucent frosted crescent track */}
         <svg
           className="arc-crescent-svg"
-          width="280"
+          width={stageW}
           height={stageH}
-          viewBox={`0 0 280 ${stageH}`}
+          viewBox={`0 0 ${stageW} ${stageH}`}
           aria-hidden="true"
         >
           <defs>
             <linearGradient id="arcGlassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="rgba(18, 28, 45, 0.80)" />
-              <stop offset="50%" stopColor="rgba(13, 21, 35, 0.72)" />
-              <stop offset="100%" stopColor="rgba(18, 28, 45, 0.82)" />
+              <stop offset="0%" stopColor="rgba(16, 26, 44, 0.84)" />
+              <stop offset="50%" stopColor="rgba(11, 19, 34, 0.78)" />
+              <stop offset="100%" stopColor="rgba(16, 26, 44, 0.86)" />
             </linearGradient>
             <linearGradient id="arcStrokeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="rgba(148, 163, 184, 0.16)" />
-              <stop offset="100%" stopColor="rgba(56, 189, 248, 0.45)" />
+              <stop offset="0%" stopColor="rgba(148, 163, 184, 0.22)" />
+              <stop offset="100%" stopColor="rgba(56, 189, 248, 0.62)" />
             </linearGradient>
-            <filter id="arcShadow" x="-15%" y="-15%" width="140%" height="130%">
-              <feDropShadow dx="6" dy="0" stdDeviation="14" floodColor="rgba(0,0,0,0.48)" />
+            <filter id="arcShadow" x="-15%" y="-15%" width="145%" height="130%">
+              <feDropShadow dx="10" dy="0" stdDeviation="20" floodColor="rgba(0,0,0,0.55)" />
             </filter>
           </defs>
           <path
             d={crescentPath}
             fill="url(#arcGlassGrad)"
             stroke="url(#arcStrokeGrad)"
-            strokeWidth="1.5"
+            strokeWidth={Math.max(2, 2.2 * scale)}
             filter="url(#arcShadow)"
           />
         </svg>
@@ -231,26 +250,33 @@ export const ArcDockView: React.FC = () => {
         <button
           type="button"
           className="arc-hub-close"
+          style={{
+            width: hubW,
+            height: hubH,
+            borderRadius: `0 ${hubH / 2}px ${hubH / 2}px 0`,
+          }}
           aria-label="收起弧形 Dock"
           title="收起 Dock (Esc)"
           onClick={() => api.hideArcDock().catch(() => {})}
         >
-          <X size={16} />
+          <X size={Math.max(18, Math.round(22 * scale))} />
         </button>
 
-        {/* Optional scroll arrows when more than 7 apps are open */}
+        {/* Scroll arrows when more than 7 apps are open */}
         {canScrollUp && (
           <button
             type="button"
             className="arc-scroll-btn"
             style={{
-              left: pt(iconRadius, -74).x,
-              top: pt(iconRadius, -74).y,
+              left: pt(iconRadius, -72).x,
+              top: pt(iconRadius, -72).y,
+              width: Math.round(36 * scale),
+              height: Math.round(36 * scale),
             }}
             aria-label="上一批应用"
             onClick={() => setPageOffset((p) => Math.max(0, p - 1))}
           >
-            <ChevronUp size={14} />
+            <ChevronUp size={Math.round(20 * scale)} />
           </button>
         )}
         {canScrollDown && (
@@ -258,15 +284,17 @@ export const ArcDockView: React.FC = () => {
             type="button"
             className="arc-scroll-btn"
             style={{
-              left: pt(iconRadius, 74).x,
-              top: pt(iconRadius, 74).y,
+              left: pt(iconRadius, 72).x,
+              top: pt(iconRadius, 72).y,
+              width: Math.round(36 * scale),
+              height: Math.round(36 * scale),
             }}
             aria-label="下一批应用"
             onClick={() =>
               setPageOffset((p) => Math.min(apps.length - MAX_VISIBLE_ON_ARC, p + 1))
             }
           >
-            <ChevronDown size={14} />
+            <ChevronDown size={Math.round(20 * scale)} />
           </button>
         )}
 
@@ -279,6 +307,7 @@ export const ArcDockView: React.FC = () => {
               left: centerX + iconRadius,
               top: centerY,
               transform: "translate(-50%, -50%)",
+              fontSize: Math.max(14, Math.round(16 * scale)),
             }}
           >
             无应用
@@ -286,7 +315,7 @@ export const ArcDockView: React.FC = () => {
         ) : (
           visibleApps.map((app, i) => {
             const count = visibleApps.length;
-            const span = Math.min(116, Math.max(24, (count - 1) * 20));
+            const span = Math.min(116, Math.max(26, (count - 1) * 19));
             const angleDeg =
               count === 1 ? 0 : -span / 2 + (i * span) / (count - 1);
             const pos = pt(iconRadius, angleDeg);
@@ -300,10 +329,14 @@ export const ArcDockView: React.FC = () => {
                 style={{
                   left: pos.x,
                   top: pos.y,
+                  width: itemSize,
+                  height: itemSize,
                 }}
                 title={`${app.title}（轻点切换 / 向右拖动分屏）`}
                 onMouseEnter={() => setHoveredApp(app)}
-                onMouseLeave={() => setHoveredApp((cur) => (cur?.hwnd === app.hwnd ? null : cur))}
+                onMouseLeave={() =>
+                  setHoveredApp((cur) => (cur?.hwnd === app.hwnd ? null : cur))
+                }
                 onPointerDown={(e) => {
                   e.preventDefault();
                   setDrag({
@@ -321,12 +354,19 @@ export const ArcDockView: React.FC = () => {
                     src={app.iconDataUrl}
                     alt={app.processName}
                     className="arc-dock-icon"
+                    style={{ width: iconImgSize, height: iconImgSize }}
                     draggable={false}
                   />
                 ) : (
-                  <AppWindow size={22} />
+                  <AppWindow size={Math.round(iconImgSize * 0.85)} />
                 )}
-                <span className="arc-radial-dot" />
+                <span
+                  className="arc-radial-dot"
+                  style={{
+                    width: Math.max(7, Math.round(8 * scale)),
+                    height: Math.max(7, Math.round(8 * scale)),
+                  }}
+                />
               </button>
             );
           })
@@ -334,22 +374,34 @@ export const ArcDockView: React.FC = () => {
 
         {/* Active app title pill beside the arc */}
         {hoveredApp && !drag?.dragging && (
-          <div className="arc-hover-pill">
+          <div
+            className="arc-hover-pill"
+            style={{
+              left: stageW + 12,
+              fontSize: Math.max(14, Math.round(16 * scale)),
+              padding: `${Math.round(8 * scale)}px ${Math.round(16 * scale)}px`,
+            }}
+          >
             {hoveredApp.title}
           </div>
         )}
       </div>
 
-      {/* Drag-to-split overlay zones (appear when dragging an app icon) */}
+      {/* Drag-to-split overlay zones */}
       {drag?.dragging && (
-        <div className="arc-split-board" aria-label="拖动分屏落点">
-          {ZONES.map((z) => (
+        <div
+          className="arc-split-board"
+          style={{ left: stageW + 24 }}
+          aria-label="拖动分屏落点"
+        >
+          {zones.map((z) => (
             <div
               key={z.zone}
               ref={(el) => {
                 zoneRefs.current[z.zone] = el;
               }}
               className={`arc-split-zone ${z.areaClass} ${hoverZone === z.zone ? "hot" : ""}`}
+              style={{ fontSize: splitFontSize }}
             >
               {z.icon}
               <span>{z.label}</span>
@@ -365,14 +417,25 @@ export const ArcDockView: React.FC = () => {
           style={{
             left: drag.curX,
             top: drag.curY,
+            padding: `${Math.round(10 * scale)}px ${Math.round(16 * scale)}px`,
           }}
         >
           {drag.app.iconDataUrl ? (
-            <img src={drag.app.iconDataUrl} alt="" className="arc-dock-icon" />
+            <img
+              src={drag.app.iconDataUrl}
+              alt=""
+              className="arc-dock-icon"
+              style={{ width: Math.round(iconImgSize * 0.8), height: Math.round(iconImgSize * 0.8) }}
+            />
           ) : (
-            <AppWindow size={24} />
+            <AppWindow size={Math.round(iconImgSize * 0.7)} />
           )}
-          <span className="arc-drag-ghost-title">{drag.app.title}</span>
+          <span
+            className="arc-drag-ghost-title"
+            style={{ fontSize: Math.max(14, Math.round(16 * scale)) }}
+          >
+            {drag.app.title}
+          </span>
         </div>
       )}
     </div>
