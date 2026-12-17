@@ -1057,9 +1057,134 @@ body.dock-transparent #root {
   color: #fff;
 }
 
+.arc-radial-stage {
+  position: relative;
+  width: 280px;
+  height: 520px;
+  flex-shrink: 0;
+  animation: dockSlideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.arc-crescent-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.arc-hub-close {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 64px;
+  border-radius: 0 32px 32px 0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-left: none;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(16px);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, width 0.14s;
+}
+
+.arc-hub-close:hover {
+  width: 40px;
+  background: rgba(248, 113, 113, 0.28);
+  color: #fff;
+}
+
+.arc-radial-item {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(30, 41, 59, 0.76);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 0.14s, background 0.14s, border-color 0.14s, box-shadow 0.14s;
+}
+
+.arc-radial-item:hover {
+  transform: translate(-50%, -50%) scale(1.18);
+  background: rgba(56, 189, 248, 0.28);
+  border-color: rgba(56, 189, 248, 0.75);
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.32);
+  z-index: 4;
+}
+
+.arc-radial-item:active {
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(0.96);
+}
+
+.arc-radial-item.minimized {
+  opacity: 0.62;
+}
+
+.arc-radial-dot {
+  position: absolute;
+  bottom: -4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.arc-radial-item.on-screen .arc-radial-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+}
+
+.arc-scroll-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(15, 23, 42, 0.82);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.arc-scroll-btn:hover {
+  background: rgba(56, 189, 248, 0.3);
+}
+
+.arc-hover-pill {
+  position: absolute;
+  left: 248px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #f1f5f9;
+  font-size: 12px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
 .arc-split-board {
   position: fixed;
-  left: 112px;
+  left: 260px;
   right: 28px;
   top: 28px;
   bottom: 28px;
